@@ -1,4 +1,4 @@
-/* Consulta do cronograma existente: nenhuma ação de estudo ou edição nesta página. */
+/* Consulta do cronograma existente e inclusão de estudos extras em folgas. */
 (function () {
     'use strict';
     const meses = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
@@ -163,36 +163,22 @@
             }
             const fim = new Date(primeiro); fim.setUTCMonth(fim.getUTCMonth() + 1, 0);
             const porData = new Map(dias.map(dia => [dia.dataPrevista, dia]));
-            const folgasPraticas = new Map((plano?.folgasPraticas || []).map(f => [f.dataPrevista, f]));
             for (let numero = 1; numero <= fim.getUTCDate(); numero++) {
                 const iso = `${chave}-${String(numero).padStart(2, '0')}`, dia = porData.get(iso);
                 const li = elemento('li', dia ? '' : 'calendario-celula-folga');
                 const rotuloFolga = `${String(numero).padStart(2, '0')} ${diasSemanaAbrev[new Date(`${iso}T12:00:00Z`).getUTCDay()]}`;
                 if (dia) li.append(botaoDia(dia));
-                else if (folgasPraticas.has(iso)) {
-                    li.classList.add('calendario-celula-pratica');
-                    // Folga teórica com TAF: consulta própria, fora dos dias lineares da jornada.
-                    const nomes = [...new Set(folgasPraticas.get(iso).missoes.map(m => m.nome))];
-                    const folga = elemento('button', 'calendario-dia calendario-folga-pratica');
-                    folga.type = 'button';
-                    folga.dataset.calendarioFolgaData = iso;
-                    folga.setAttribute('aria-haspopup', 'dialog');
-                    folga.setAttribute('aria-controls', 'calendario-popup');
-                    folga.setAttribute('aria-label', `${dataCivil(iso)}: dia sem matérias, com ${nomes.join(', ')}`);
-                    const topo = elemento('span', 'calendario-dia-topo');
-                    const data = elemento('time', 'calendario-dia-data', rotuloFolga);
-                    data.dateTime = iso;
-                    topo.append(elemento('strong', 'calendario-dia-numero', 'Atividade Prática'), data);
-                    const corpo = elemento('span', 'calendario-dia-corpo');
-                    const resumo = nomesPraticas(folgasPraticas.get(iso).missoes);
-                    corpo.append(resumo);
-                    folga.append(topo, corpo);
-                    folga.addEventListener('click', () => abrirFolga(iso));
-                    li.append(folga);
-                } else {
-                    const folga = elemento('div', 'calendario-folga', rotuloFolga);
-                    folga.append(elemento('span', '', 'Sem estudo previsto'));
-                    li.append(folga);
+                else {
+                    const folga = obterFolga(iso);
+                    if (folga) {
+                        li.classList.add('calendario-celula-folga-ativa');
+                        if (folga.missoes.length) li.classList.add('calendario-celula-pratica');
+                        li.append(botaoFolga(folga, rotuloFolga));
+                    } else {
+                        const vazia = elemento('div', 'calendario-folga', rotuloFolga);
+                        vazia.append(elemento('span', '', 'Sem estudo previsto'));
+                        li.append(vazia);
+                    }
                 }
                 grade.append(li);
             }
@@ -200,12 +186,45 @@
         secao.append(grade);
         return secao;
     }
+    function obterFolga(iso) {
+        const pratica = plano?.folgasPraticas?.find(f => f.dataPrevista === iso);
+        const dia = plano?.mapa && window.EstudoExtra.diaDeFolga(plano.dados, plano.mapa, iso);
+        if (!pratica && !dia) return null;
+        return { dataPrevista: iso, dia, missoes: pratica?.missoes || [], carga: pratica?.carga,
+            extras: plano.extrasPorFolga?.get(iso) || [] };
+    }
+    function botaoFolga(folga, rotuloData) {
+        const { dataPrevista, extras, missoes } = folga;
+        const titulo = extras.length ? 'Estudo Extra' : missoes.length ? 'Atividade Prática' : 'Folga';
+        const botao = elemento('button', `calendario-dia calendario-folga-aberta${missoes.length ? ' calendario-folga-pratica' : ''}`);
+        botao.type = 'button';
+        botao.dataset.calendarioFolgaData = dataPrevista;
+        botao.setAttribute('aria-haspopup', 'dialog');
+        botao.setAttribute('aria-controls', 'calendario-popup');
+        botao.setAttribute('aria-label', `${titulo} · ${dataCivil(dataPrevista)}`);
+        const topo = elemento('span', 'calendario-dia-topo');
+        const data = elemento('time', 'calendario-dia-data', rotuloData);
+        data.dateTime = dataPrevista;
+        topo.append(elemento('strong', 'calendario-dia-numero', titulo), data);
+        const corpo = elemento('span', 'calendario-dia-corpo');
+        if (extras.length) corpo.append(elemento('span', 'calendario-dia-materias', [...new Set(extras.map(e => e.nome))].join(' · ')));
+        if (missoes.length) corpo.append(nomesPraticas(missoes));
+        botao.append(topo, corpo);
+        botao.addEventListener('click', () => abrirFolga(dataPrevista));
+        return botao;
+    }
     function renderizar() {
         const focoAnterior = document.activeElement?.dataset.calendarioDia;
         const grade = document.getElementById('calendario-dias'), status = document.getElementById('calendario-status');
         try {
             plano = window.CalendarioPlano.carregar();
             document.getElementById('calendario-projeto').textContent = plano.nome || 'Selecione um projeto em Meus projetos.';
+            const subtitulo = document.getElementById('calendario-subtitulo');
+            if (subtitulo) {
+                subtitulo.textContent = plano.dados?.tipoProjeto === 'idioma'
+                    ? 'Selecione um dia para consultar as habilidades, metas, revisões e estudos extras.'
+                    : 'Selecione um dia para consultar as matérias, metas, revisões e estudos extras.';
+            }
             document.getElementById('calendario-resumo').textContent = plano.dias.length
                 ? `${plano.dias.length} dias de estudo${plano.inicio && plano.fim ? ` · ${dataCivil(plano.inicio)} a ${dataCivil(plano.fim)}` : ''}` : '';
             status.textContent = plano.aviso || (plano.dias.length ? '' : 'Ainda não há cronograma para consultar. Salve o planejamento do projeto para criar sua jornada.');
@@ -219,7 +238,15 @@
                 const chave = folga.dataPrevista.slice(0, 7);
                 if (!grupos.has(chave)) grupos.set(chave, []);
             }
-            if ((plano.folgasPraticas || []).length) {
+            if (plano.mapa) {
+                for (let mes = plano.inicio.slice(0, 7), fim = plano.fim.slice(0, 7); mes <= fim;) {
+                    if (!grupos.has(mes)) grupos.set(mes, []);
+                    const proximo = new Date(`${mes}-01T12:00:00Z`);
+                    proximo.setUTCMonth(proximo.getUTCMonth() + 1);
+                    mes = proximo.toISOString().slice(0, 7);
+                }
+            }
+            if (plano.mapa || (plano.folgasPraticas || []).length) {
                 const ordenados = [...grupos].sort(([a], [b]) => a === 'indisponivel' ? 1 : b === 'indisponivel' ? -1 : a.localeCompare(b));
                 grupos.clear();
                 ordenados.forEach(([k, v]) => grupos.set(k, v));
@@ -248,7 +275,7 @@
             dataRenderizada = window.CalendarioJornada.dataLocal();
             if (dialogo.open) {
                 const dia = plano.dias.find(d => d.dia === diaAberto);
-                const folga = folgaAberta && (plano.folgasPraticas || []).find(f => f.dataPrevista === folgaAberta);
+                const folga = folgaAberta && obterFolga(folgaAberta);
                 if (dia) preencherPopup(dia); else if (folga) preencherPopupFolga(folga); else dialogo.close();
             } else if (focoAnterior) encontrarBotao(focoAnterior)?.focus({ preventScroll: true });
         } catch (erro) {
@@ -321,7 +348,11 @@
                 100,
                 'calendario-card-indicador-nivel'
             );
-            cardLink.append(topo, metaLinha, barraMeta, barraNivel);
+            cardLink.append(topo);
+            if (materia.contextoGlobal) {
+                cardLink.append(elemento('small', 'calendario-card-contexto', materia.contextoGlobal));
+            }
+            cardLink.append(metaLinha, barraMeta, barraNivel);
             if (materia.nota) {
                 const nota = elemento('small', 'calendario-card-nota', `» ${resumirTexto(materia.nota, 20)}`);
                 nota.title = materia.nota;
@@ -377,32 +408,7 @@
             return li;
         }, 'Nenhuma revisão prevista neste dia.');
 
-        const extras = secaoPopup('Estudos extras', dia.extras, extra => {
-            const li = elemento('li', 'calendario-popup-item calendario-popup-extra');
-            li.dataset.blocoExtraId = extra.blocoId;
-            const cardLink = criarLinkCardJornada(dia.numero);
-            const topo = elemento('div', 'livro-card-topo');
-            topo.append(elemento('strong', 'livro-card-nome', extra.nome), elemento('span', 'livro-card-nivel', `Nvl. ${extra.nivel || 1}`));
-            const barraNivel = criarBarraIndicador(`Nvl. ${extra.nivel || 1}`, extra.percentualNivel || 0, 100, 'calendario-card-indicador-nivel');
-            cardLink.append(
-                topo,
-                elemento('p', 'calendario-card-meta', 'Sem meta diária'),
-                barraNivel
-            );
-            if (extra.nota) {
-                const nota = elemento('small', 'calendario-card-nota', `» ${resumirTexto(extra.nota, 20)}`);
-                nota.title = extra.nota;
-                cardLink.append(nota);
-            }
-            cardLink.append(
-                elemento('small', '', `Adicionado em ${dataCivil(extra.dataOrigem)}`),
-                elemento('small', '', extra.segundosRegistrados ? `Tempo registrado · ${duracao(extra.segundosRegistrados)}` : 'Ainda sem tempo registrado'),
-                elemento('small', 'calendario-card-ir', `Abrir ${diaLinear(dia.numero)} na Jornada →`)
-            );
-            li.append(cardLink);
-            return li;
-        }, 'Nenhum estudo extra adicionado neste dia.');
-        const secoes = [normais, secaoMissoes(dia.missoes || [], dia.numero), revisoes, extras];
+        const secoes = [normais, secaoMissoes(dia.missoes || [], dia.numero), revisoes, secaoExtras(dia.extras, dia.numero)];
         if (dia.carga) secoes.unshift(window.CargaDiaria.painel(dia.carga));
         if (dia.numero === 1) {
             const historico = window.Replanejamento?.criarHistorico(plano.dados, plano.plano, plano.sessoes);
@@ -410,16 +416,44 @@
         }
         document.getElementById('calendario-popup-conteudo').replaceChildren(...secoes);
     }
+    function secaoExtras(extras, numero) {
+        return secaoPopup('Estudos extras', extras, extra => {
+            const li = elemento('li', 'calendario-popup-item calendario-popup-extra');
+            li.dataset.blocoExtraId = extra.blocoId;
+            const cardLink = criarLinkCardJornada(numero);
+            const topo = elemento('div', 'livro-card-topo');
+            topo.append(elemento('strong', 'livro-card-nome', extra.nome), elemento('span', 'livro-card-nivel', `Nvl. ${extra.nivel || 1}`));
+            const barraNivel = criarBarraIndicador(`Nvl. ${extra.nivel || 1}`, extra.percentualNivel || 0, 100, 'calendario-card-indicador-nivel');
+            cardLink.append(topo);
+            if (!String(numero).startsWith('folga-')) cardLink.append(elemento('p', 'calendario-card-meta', 'Sem meta diária'));
+            cardLink.append(barraNivel);
+            if (extra.nota) {
+                const nota = elemento('small', 'calendario-card-nota', `» ${resumirTexto(extra.nota, 20)}`);
+                nota.title = extra.nota;
+                cardLink.append(nota);
+            }
+            if (!String(numero).startsWith('folga-')) cardLink.append(elemento('small', '', `Adicionado em ${dataCivil(extra.dataOrigem)}`));
+            cardLink.append(
+                elemento('small', '', extra.segundosRegistrados ? `Tempo registrado · ${duracao(extra.segundosRegistrados)}` : 'Ainda sem tempo registrado'),
+                elemento('small', 'calendario-card-ir', `Abrir ${diaLinear(numero)} na Jornada →`)
+            );
+            li.append(cardLink);
+            return li;
+        }, 'Nenhum estudo extra adicionado neste dia.');
+    }
     const tiposPratica = { redacao: 'Redação', discursiva: 'Discursiva', 'estudo-caso': 'Estudo de caso', peca: 'Peça',
-        sentenca: 'Sentença', parecer: 'Parecer', simulado: 'Simulado', taf: 'TAF', outra: 'Outra prática' };
+        sentenca: 'Sentença', parecer: 'Parecer', simulado: 'Simulado', taf: 'TAF',
+        conversacao: 'Conversação', 'imersao-guiada': 'Imersão guiada', vocabulario: 'Vocabulário',
+        'projeto-pratico': 'Projeto prático', exercicios: 'Lista de exercícios', outra: 'Outra prática' };
     // Consulta: estado Concluída/Pendente, sem atraso punitivo e sem controles de execução.
-    function secaoMissoes(missoes, numeroDia = null) {
+    function secaoMissoes(missoes, numeroDia = null, dataFolga = null) {
         return secaoPopup('Atividades práticas', missoes, missao => {
             const li = elemento('li', 'calendario-popup-item calendario-popup-missao');
             li.dataset.missaoId = missao.missaoId;
             li.dataset.atividadeId = missao.atividadeId;
             const card = numeroDia ? criarLinkCardJornada(numeroDia) : elemento('a', 'calendario-popup-card-link livro-materia-card');
-            card.href = `agenda.html?${numeroDia ? `dia=${numeroDia}&` : ''}missao=${encodeURIComponent(missao.missaoId)}`;
+            const diaAlvo = numeroDia || (dataFolga && !missao.extraAvulsa ? 'folga-' + dataFolga : null);
+            card.href = `agenda.html?${diaAlvo ? `dia=${diaAlvo}&` : ''}missao=${encodeURIComponent(missao.missaoId)}`;
             card.setAttribute('aria-label', `Abrir atividade prática ${missao.nome}${numeroDia ? ` (${diaLinear(numeroDia)})` : ''} na Jornada`);
             const topo = elemento('div', 'livro-card-topo');
             const nome = elemento('strong', 'livro-card-nome', missao.nome);
@@ -450,7 +484,7 @@
         }, 'Nenhuma atividade prática prevista neste dia.');
     }
     function abrirFolga(iso) {
-        const folga = (plano?.folgasPraticas || []).find(f => f.dataPrevista === iso);
+        const folga = obterFolga(iso);
         if (!folga) return;
         diaAberto = null; folgaAberta = iso;
         preencherPopupFolga(folga);
@@ -459,12 +493,56 @@
         document.getElementById('calendario-popup-fechar').focus({ preventScroll: true });
     }
     function preencherPopupFolga(folga) {
-        document.getElementById('calendario-popup-titulo').textContent = 'Dia sem matérias';
+        document.getElementById('calendario-popup-titulo').textContent = 'Dia de folga';
         const semana = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', timeZone: 'UTC' }).format(new Date(`${folga.dataPrevista}T12:00:00Z`));
         document.getElementById('calendario-popup-data').textContent = `${dataCivil(folga.dataPrevista)} · ${semana}`;
-        const aviso = elemento('p', 'calendario-popup-vazio', 'Sem estudo teórico previsto. A atividade abaixo não consome a carga de estudo.');
-        document.getElementById('calendario-popup-conteudo').replaceChildren(
-            folga.carga ? window.CargaDiaria.painel(folga.carga) : aviso, secaoMissoes(folga.missoes));
+        const secoes = [];
+        if (folga.carga) secoes.push(window.CargaDiaria.painel(folga.carga));
+        const form = folga.dia && formularioExtra(folga);
+        if (form) secoes.push(form);
+        if (folga.extras.length) secoes.push(secaoExtras(folga.extras, folga.dia));
+        if (folga.missoes.length) secoes.push(secaoMissoes(folga.missoes, null, folga.dataPrevista));
+        document.getElementById('calendario-popup-conteudo').replaceChildren(...secoes);
+    }
+    function formularioExtra(folga) {
+        const projetoId = plano.projetoId;
+        const form = elemento('form', 'calendario-form-extra');
+        const rotulo = elemento('label', '', 'Matéria');
+        const seletor = elemento('select', 'form-select');
+        seletor.id = 'calendario-extra-materia';
+        seletor.required = true;
+        rotulo.htmlFor = seletor.id;
+        seletor.add(new Option('Escolha uma matéria', ''));
+        const existentes = new Set(folga.extras.map(e => e.projetoMateriaId));
+        const ids = new Set(Object.values(plano.plano).flat().map(b => b.projetoMateriaId));
+        for (const id of ids) {
+            if (!existentes.has(id)) seletor.add(new Option(window.IdentidadeStore.nomeMateria(id), id));
+        }
+        const adicionar = elemento('button', 'btn btn-primary', 'Adicionar estudo extra');
+        adicionar.type = 'submit';
+        if (seletor.options.length === 1) return null;
+        const erro = elemento('p', 'calendario-popup-vazio');
+        erro.setAttribute('role', 'alert');
+        erro.hidden = true;
+        form.append(rotulo, seletor, adicionar, erro);
+        form.addEventListener('submit', async evento => {
+            evento.preventDefault();
+            if (!seletor.value || adicionar.disabled) return;
+            adicionar.disabled = true;
+            erro.hidden = true;
+            try {
+                const extra = await window.EstudoExtra.criar(folga.dia, undefined, projetoId, seletor.value);
+                if (folgaAberta !== folga.dataPrevista) return;
+                window.requestAnimationFrame(() => {
+                    dialogo.querySelector(`[data-bloco-extra-id="${extra.blocoId}"] a`)?.focus({ preventScroll: true });
+                });
+            } catch (falha) {
+                erro.textContent = falha.message;
+                erro.hidden = false;
+                adicionar.disabled = false;
+            }
+        });
+        return form;
     }
     function abrirDia(chave) {
         const dia = plano?.dias.find(d => d.dia === chave);

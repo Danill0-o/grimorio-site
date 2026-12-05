@@ -9,7 +9,7 @@
     const dataHora = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
     const dataHoraMedia = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium', timeStyle: 'short' });
     const camposResumo = ['historico-estudo', 'historico-revisao', 'historico-sessoes', 'historico-outros', 'historico-primeira', 'historico-recente'];
-    const idsFiltros = ['historico-busca', 'historico-de', 'historico-ate', 'historico-materia', 'historico-projeto', 'historico-tipo', 'historico-agrupamento'];
+    const idsFiltros = ['historico-busca', 'historico-de', 'historico-ate', 'historico-materia', 'historico-subfrente', 'historico-projeto', 'historico-tipo', 'historico-agrupamento'];
     const el = id => document.getElementById(id);
     const dataLocal = data => `${data.getFullYear()}-${String(data.getMonth() + 1).padStart(2, '0')}-${String(data.getDate()).padStart(2, '0')}`;
     const normalizar = texto => String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR');
@@ -75,7 +75,7 @@
             ? registro.inicio.toLocaleDateString('pt-BR')
             : dataHora.format(registro.inicio);
         sessaoEmExclusao = { id: registro.sessao.id, botaoOrigem };
-        el('excluir-sessao-descricao').textContent = `Registro de ${registro.nome} em ${dataTexto} (${duracao(registro.sessao.duracaoSegundos)}) no projeto ${registro.projeto}.`;
+        el('excluir-sessao-descricao').textContent = `Registro de ${registro.nomeTabela} em ${dataTexto} (${duracao(registro.sessao.duracaoSegundos)}) no projeto ${registro.projeto}.`;
         el('excluir-sessao-erro').textContent = '';
         el('excluir-sessao-confirmar').disabled = false;
         el('excluir-sessao-cancelar').disabled = false;
@@ -90,18 +90,39 @@
             const sessoes = EstudoStore.listarSessoes();
             renderizarResumo(sessoes);
             const projetos = new Map(ProjetosStore.listar().map(p => [p.id, p.dados.nomeExame || p.rascunho?.valores?.nome_exame || 'Projeto em preparação']));
-            const materias = new Map(), projetosHistoricos = new Map();
+            const materias = new Map(), projetosHistoricos = new Map(), subfrentesDisponiveis = new Map();
+            const materiaSelecionadaAntes = el('historico-materia').value;
             const registros = sessoes.map(s => {
-                const id = EstudoStore.chaveGlobal(s);
-                const g = MateriasStore.resolverMateriaGlobal(id);
+                const participacao = MateriasStore.obterProjetoMateria(s.projetoMateriaId, s.projetoId);
+                const g = MateriasStore.resolverMateriaGlobal(participacao.materiaGlobalId);
+                const id = g.materiaGlobalId;
                 const nome = g.nomeCanonico + (g.status === 'excluida' ? ' (matéria excluída)' : '');
+                const subfrenteId = participacao.subfrenteId || null;
+                const subfrenteNome = subfrenteId
+                    ? (typeof EstudoStore.nomeSubfrente === 'function'
+                        ? EstudoStore.nomeSubfrente(subfrenteId, participacao.nomeExibicao)
+                        : (participacao.nomeExibicao || subfrenteId))
+                    : null;
+                const nomeTabela = subfrenteNome && subfrenteNome !== nome ? `${nome} · ${subfrenteNome}` : nome;
                 const removido = JSON.parse(localStorage.getItem(`projetoV1:${s.projetoId}:registro`) || '{}');
                 const projeto = projetos.get(s.projetoId) || `${removido.nome || 'Projeto'} · excluído`;
                 materias.set(id, nome);
                 projetosHistoricos.set(s.projetoId, projeto);
-                return { sessao: s, materiaGlobalId: id, nome, projeto, tipo: tipo(s), inicio: new Date(s.inicio) };
+                if (subfrenteId && (!materiaSelecionadaAntes || materiaSelecionadaAntes === id)) {
+                    subfrentesDisponiveis.set(subfrenteId, subfrenteNome);
+                }
+                return { sessao: s, materiaGlobalId: id, subfrenteId, subfrenteNome, nome, nomeTabela, projeto, tipo: tipo(s), inicio: new Date(s.inicio) };
             });
             opcoes(el('historico-materia'), materias, 'Todas as matérias');
+            const selectSubfrente = el('historico-subfrente');
+            const campoSubfrente = el('historico-subfrente-campo');
+            if (selectSubfrente && campoSubfrente) {
+                if (selectSubfrente.value && !subfrentesDisponiveis.has(selectSubfrente.value)) {
+                    selectSubfrente.value = '';
+                }
+                opcoes(selectSubfrente, subfrentesDisponiveis, 'Todas as habilidades');
+                campoSubfrente.hidden = subfrentesDisponiveis.size === 0;
+            }
             opcoes(el('historico-projeto'), projetosHistoricos, 'Todos os projetos');
 
             const de = el('historico-de').value, ate = el('historico-ate').value;
@@ -116,12 +137,15 @@
 
             const busca = normalizar(el('historico-busca').value.trim());
             const materia = el('historico-materia').value;
+            const filtroSubfrente = selectSubfrente?.value || '';
             const projeto = el('historico-projeto').value;
             const filtroTipo = el('historico-tipo').value;
 
             const filtrados = registros.filter(r => {
-                if (busca && !normalizar(r.nome).includes(busca) && !normalizar(r.sessao.materia).includes(busca)) return false;
+                if (busca && !normalizar(r.nome).includes(busca) && !normalizar(r.subfrenteNome || '').includes(busca)
+                    && !normalizar(r.nomeTabela).includes(busca) && !normalizar(r.sessao.materia).includes(busca)) return false;
                 if (materia && r.materiaGlobalId !== materia) return false;
+                if (filtroSubfrente && r.subfrenteId !== filtroSubfrente) return false;
                 if (projeto && r.sessao.projetoId !== projeto) return false;
                 if (filtroTipo) {
                     if (filtroTipo === 'extra') {
@@ -138,7 +162,7 @@
             RelatoriosUI.mostrar(
                 el('relatorios-global'),
                 RelatoriosEstudo.resumir(filtrados, { de, ate, grupo: el('historico-agrupamento').value }),
-                JSON.stringify(idsFiltros.map(id => el(id).value))
+                JSON.stringify(idsFiltros.map(id => el(id)?.value || ''))
             );
 
             const paginas = Math.max(1, Math.ceil(filtrados.length / TAMANHO_PAGINA));
@@ -153,7 +177,7 @@
                 const tipoTexto = rotuloTipo(r);
                 const duracaoTexto = duracao(r.sessao.duracaoSegundos);
 
-                for (const texto of [dataEstudo, r.nome, r.projeto, tipoTexto, duracaoTexto]) {
+                for (const texto of [dataEstudo, r.nomeTabela, r.projeto, tipoTexto, duracaoTexto]) {
                     const celula = document.createElement('td');
                     celula.textContent = texto;
                     linha.appendChild(celula);
@@ -165,7 +189,10 @@
                 if (r.sessao.registradoEm) tempoEl.title = `Registrado em ${dataHora.format(new Date(r.sessao.registradoEm))}`;
                 linha.firstChild.replaceChildren(tempoEl);
 
-                if (r.sessao.materia !== r.nome) {
+                const rotuloDiferente = r.sessao.materia !== r.nome
+                    && r.sessao.materia !== r.subfrenteNome
+                    && r.sessao.materia !== r.nomeTabela;
+                if (rotuloDiferente) {
                     const rotulo = document.createElement('small');
                     rotulo.textContent = `Registrada como: ${r.sessao.materia}`;
                     linha.children[1].appendChild(rotulo);
@@ -177,7 +204,7 @@
                 botaoExcluir.className = 'btn btn-outline-secondary historico-excluir-sessao';
                 botaoExcluir.textContent = 'Excluir';
                 botaoExcluir.dataset.excluirSessao = r.sessao.id;
-                botaoExcluir.setAttribute('aria-label', `Excluir registro de ${r.nome} em ${dataEstudo}`);
+                botaoExcluir.setAttribute('aria-label', `Excluir registro de ${r.nomeTabela} em ${dataEstudo}`);
                 botaoExcluir.addEventListener('click', () => abrirExclusao(r, botaoExcluir));
                 acao.appendChild(botaoExcluir);
                 linha.appendChild(acao);

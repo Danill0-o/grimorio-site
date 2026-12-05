@@ -161,9 +161,11 @@
             .forEach(s => segundosExtras.set(s.blocoExtraId, (segundosExtras.get(s.blocoExtraId) || 0) + s.duracaoSegundos));
         for (const extra of window.EstudoExtra?.listar(dados.projetoId) || []) {
             const segundos = segundosExtras.get(extra.blocoId) || 0;
-            if (!extra.projetoMateriaId || segundos <= 0 || dados.replanejamento?.politicasExtras?.[extra.blocoId]) continue;
+            const foraDaReserva = extra.revisoes === 'aceitas';
+            const politica = dados.replanejamento?.politicasExtras?.[extra.blocoId];
+            if (!extra.projetoMateriaId || segundos <= 0 || (extra.revisoes && !foraDaReserva) || (politica && !foraDaReserva)) continue;
             const materia = window.IdentidadeStore.nomeMateria(extra.projetoMateriaId);
-            for (const { etapa, chavePeriodo, data } of civil.projetarPeriodosRevisao(extra.dataOrigem, dados)) {
+            for (const { etapa, chavePeriodo, data } of civil.projetarPeriodosRevisao(extra.dataOrigem, dados, politica)) {
                 const diaJornada = destinoProgramado(data);
                 if (!diaJornada) continue;
                 const k = chave(extra.blocoId, chavePeriodo);
@@ -176,6 +178,7 @@
                         diaOrigem: extra.diaJornada, diaJornada, etapa: dados.revisoesPolitica ? etapa : chavePeriodo, projecaoVersao: 2,
                         ...(dados.revisoesPolitica ? { chavePeriodo } : {}),
                         intervalo: civil.diferencaDias(extra.dataOrigem, data),
+                        ...(foraDaReserva ? { foraDaReserva, dataOrigem: extra.dataOrigem } : {}),
                         metaOriginalSegundos: segundos, dataPrevista: data });
                 }
             }
@@ -185,20 +188,23 @@
             const data = previstas[0]?.dataPrevista;
             const reservadoHistorico = [...preservadas].map(id => registro.entidades[id]).filter(r => r && !idsNovos.has(r.id)
                 && (!dados.replanejamento || !window.MateriasStore.obterProjetoMateria(r.projetoMateriaId, dados.projetoId).removida)
-                && r.dataPrevista === data && (!r.blocoExtraId || !window.EstudoExtra?.excluido(r.blocoExtraId, r.projetoId)))
+                && r.dataPrevista === data && (!r.blocoExtraId || (!r.foraDaReserva && !window.EstudoExtra?.excluido(r.blocoExtraId, r.projetoId))))
                 .reduce((s, r) => s + r.sugeridaSegundos, 0);
             const capacidade = Math.max(0, Number(dados.minutosPorDia) - reservadoHistorico / 30);
-            const sugestoes = calcularSugestoes(previstas.map(r => r.metaOriginalSegundos), capacidade);
-            previstas.forEach((prevista,i) => {
+            const comReserva = previstas.filter(r => !r.foraDaReserva);
+            const sugestoes = calcularSugestoes(comReserva.map(r => r.metaOriginalSegundos), capacidade);
+            let indice = 0;
+            previstas.forEach(prevista => {
+                const sugestao = prevista.foraDaReserva ? Math.round(prevista.metaOriginalSegundos / 8) : sugestoes[indice++];
                 const r = registro.entidades[prevista.id] ||= { ...prevista, idealSegundos: Math.round(prevista.metaOriginalSegundos/8),
-                    sugeridaSegundos: sugestoes[i], estado: 'pendente', criadaEm: new Date().toISOString() };
+                    sugeridaSegundos: sugestao, estado: 'pendente', criadaEm: new Date().toISOString() };
                 if (r.projecaoVersao !== 2 || r.dataPrevista !== prevista.dataPrevista || r.diaJornada !== prevista.diaJornada
-                    || r.diaOrigem !== prevista.diaOrigem || r.intervalo !== prevista.intervalo || r.sugeridaSegundos !== sugestoes[i]) {
+                    || r.diaOrigem !== prevista.diaOrigem || r.intervalo !== prevista.intervalo || r.sugeridaSegundos !== sugestao) {
                     const {projecoesAnteriores, ...anterior} = r;
                     r.projecoesAnteriores = [...(projecoesAnteriores || []), anterior];
                     if (r.estado==='concluida' && r.sessoesConclusao?.length) r.conclusaoPreservada = [...r.sessoesConclusao];
                 }
-                Object.assign(r,prevista,{idealSegundos:Math.round(prevista.metaOriginalSegundos/8),sugeridaSegundos:sugestoes[i]});
+                Object.assign(r,prevista,{idealSegundos:Math.round(prevista.metaOriginalSegundos/8),sugeridaSegundos:sugestao});
                 reconciliar(r, sessoes);
                 if (!ativas.includes(r.id)) ativas.push(r.id);
             });

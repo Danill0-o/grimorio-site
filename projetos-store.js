@@ -12,6 +12,16 @@
         return JSON.parse(nome && window.MateriasStore?.projetarNomes ? window.MateriasStore.projetarNomes(nome, raw) : raw);
     };
     const registro = id => ler(prefixo(id) + 'registro');
+    function registroValido(id) {
+        if (!id) return null;
+        try {
+            const valor = registro(id);
+            return valor?.id === id ? valor : null;
+        } catch (erro) {
+            if (!(erro instanceof SyntaxError)) throw erro;
+            return null;
+        }
+    }
     const uuid = () => `projeto-${crypto.randomUUID()}`;
     function recuperar(journal) {
         const journals = journal ? [journal] : ['projetosTransacaoV1', ...Object.keys(storage).filter(k=>k.startsWith('projetosTransacaoV2:'))];
@@ -40,7 +50,8 @@
     }
     migrar();
     let selecionado = sessionStorage.getItem('projetoSelecionadoV1') || storage.getItem('projetoSelecionadoV1');
-    if (!registro(selecionado) || registro(selecionado).removido || registro(selecionado).arquivado) selecionado = null;
+    const atual = registroValido(selecionado);
+    if (!atual || atual.removido || atual.arquivado) selecionado = null;
     if (selecionado) sessionStorage.setItem('projetoSelecionadoV1', selecionado);
     const pagina = location.pathname.split('/').pop();
     const wizard = pagina === 'index.html' && /novo|editar/.test(location.search);
@@ -114,7 +125,7 @@
         gravar(valores,`projetosTransacaoV2:${id}`);
         limparSelecaoSeAtual(id);
     }
-    async function duplicar(id, destino) {
+    async function duplicar(id, destino, opcoes = {}) {
         existente(id);
         if (!/^projeto-[\w-]+$/.test(destino) || destino===id) throw new Error('Identidade da cópia inválida.');
         const anterior=registro(destino);
@@ -129,9 +140,10 @@
         // O domínio pode ter sido salvo antes de uma falha na projeção do wizard.
         const materias=window.MateriasStore.listarProjetosMaterias(id).filter(p=>!p.removida).map(p=>({
             Materia:p.nomeExibicao ?? window.MateriasStore.resolverMateriaGlobal(p.materiaGlobalId).nomeCanonico,
+            ...(p.subfrenteId ? { subfrenteId: p.subfrenteId } : {}),
             projetoMateriaId:p.projetoMateriaId,Nquestoes:p.Nquestoes,peso:p.peso,afinidade:p.afinidade
         }));
-        const nome=`Cópia de ${rascunho?.valores?.nome_exame || dados.nomeExame || 'Projeto em preparação'}`;
+        const nome=opcoes?.nome || `Cópia de ${rascunho?.valores?.nome_exame || dados.nomeExame || 'Projeto em preparação'}`;
         const minutos=Number(dados.minutosPorDia)||0;
         const horas=rascunho?.valores?.['horas-por-dia'] || dados.horasPorDia || `${String(Math.floor(minutos/60)).padStart(2,'0')}:${String(minutos%60).padStart(2,'0')}`;
         const dias=rascunho?.dias || dados.listaDiaDaSemana || [];
@@ -146,12 +158,32 @@
         const cadastro=await window.MateriasStore.prepararCopia(id,destino,materias);
         const mapaMaterias=Object.fromEntries(materias.map((m,i)=>[m.projetoMateriaId,cadastro[i]?.projetoMateriaId]).filter(([k,v])=>k&&v));
         const praticas=window.PraticasStore ? window.PraticasStore.prepararCopia(id, destino, mapaMaterias) : {};
+        const dadosDestino = { projetoId: destino, nomeExame: nome };
+        if (dados.tipoProjeto && dados.tipoProjeto !== 'concurso') {
+            dadosDestino.tipoProjeto = dados.tipoProjeto;
+            if (dados.focoCiclo !== undefined) dadosDestino.focoCiclo = dados.focoCiclo;
+            if (dados.materiaPrincipalGlobalId !== undefined) dadosDestino.materiaPrincipalGlobalId = dados.materiaPrincipalGlobalId;
+            if (Number.isSafeInteger(dados.cicloNumero) && dados.cicloNumero >= 1) {
+                dadosDestino.cicloNumero = opcoes?.proximoCiclo === true ? dados.cicloNumero + 1 : dados.cicloNumero;
+            } else if (opcoes?.proximoCiclo === true) {
+                dadosDestino.cicloNumero = 2;
+            }
+        }
+        const valoresRascunho = {
+            nome_exame: nome,
+            dataInicio: typeof opcoes?.dataInicio === 'string' ? opcoes.dataInicio : '',
+            dataFinal: typeof opcoes?.dataFinal === 'string' ? opcoes.dataFinal : '',
+            'horas-por-dia': horas
+        };
+        if (opcoes?.proximoCiclo === true && (dados.blocosPorDia || dados.materiasPorDia)) {
+            valoresRascunho['blocos-por-dia'] = String(dados.blocosPorDia || dados.materiasPorDia);
+        }
         // Copiar somente entradas editáveis, nunca o namespace/plano ou estados derivados.
         gravar({
-            [prefixo(destino)+'dadosExame']:JSON.stringify({projetoId:destino,nomeExame:nome}),
+            [prefixo(destino)+'dadosExame']:JSON.stringify(dadosDestino),
             [prefixo(destino)+'objetosSalvos']:JSON.stringify(cadastro),
             [prefixo(destino)+'totalQuestoes']:JSON.stringify(cadastro.reduce((s,m)=>s+(Number(m.Nquestoes)||0),0)),
-            [prefixo(destino)+'wizardProjeto']:JSON.stringify({etapa:0,valores:{nome_exame:nome,dataInicio:'',dataFinal:'','horas-por-dia':horas},dias,revisoesPolitica,cargaDiaria}),
+            [prefixo(destino)+'wizardProjeto']:JSON.stringify({etapa:0,valores:valoresRascunho,dias,revisoesPolitica,cargaDiaria}),
             ...praticas,
             [prefixo(destino)+'registro']:JSON.stringify({id:destino,criadoEm:new Date().toISOString(),origemCopia:id})
         },`projetosTransacaoV2:${destino}`);
@@ -243,16 +275,33 @@
             notificarAlteracaoProjetos(id);
         }),
         excluir: id=>gerenciar(id,()=>excluir(id),true),
-        duplicar: (id,destino=uuid())=>gerenciar(id,()=>duplicar(id,destino)),
-        listar() {
-            return Object.keys(storage).filter(k => k.startsWith('projetoV1:') && k.endsWith(':registro'))
-                .map(k => ler(k)).filter(r => !r.removido).map(r => ({ ...r,
-                    dados: ler(prefixo(r.id) + 'dadosExame', {}),
-                    rascunho: ler(prefixo(r.id) + 'wizardProjeto'),
-                    materias: ler(prefixo(r.id) + 'objetosNormalizados', []),
-                    plano: ler(prefixo(r.id) + 'materiaDoDia', {}),
-                    distribuicao: ler(prefixo(r.id) + 'lista_distribuicao_materias', [])
-                }));
+        duplicar: (id,destino=uuid(),opcoes={})=>gerenciar(id,()=>duplicar(id,destino,opcoes)),
+        listar({ aoEncontrarInvalido } = {}) {
+            const projetos = [];
+            for (const chave of Object.keys(storage)) {
+                const id = /^projetoV1:([^:]+):registro$/.exec(chave)?.[1];
+                if (!id) continue;
+                try {
+                    const r = ler(chave);
+                    if (r?.id !== id) throw new SyntaxError('Registro de projeto inválido.');
+                    if (r.removido) continue;
+                    const dados = ler(prefixo(id) + 'dadosExame', {});
+                    const rascunho = ler(prefixo(id) + 'wizardProjeto');
+                    const materias = ler(prefixo(id) + 'objetosNormalizados', []);
+                    const plano = ler(prefixo(id) + 'materiaDoDia', {});
+                    const distribuicao = ler(prefixo(id) + 'lista_distribuicao_materias', []);
+                    if (!dados || typeof dados !== 'object' || Array.isArray(dados)
+                        || !Array.isArray(materias) || !Array.isArray(distribuicao)
+                        || !plano || typeof plano !== 'object' || Array.isArray(plano)) {
+                        throw new SyntaxError('Dados do projeto inválidos.');
+                    }
+                    projetos.push({ ...r, dados, rascunho, materias, plano, distribuicao });
+                } catch (erro) {
+                    if (!aoEncontrarInvalido || !(erro instanceof SyntaxError)) throw erro;
+                    aoEncontrarInvalido(id);
+                }
+            }
+            return projetos;
         },
         excluirAtual() {
             validar();
@@ -260,9 +309,12 @@
         }
     };
     // Sem seleção, as páginas de projeto não devem operar sobre outro conjunto de dados.
-    if (!selecionado && ['agenda.html', 'pesomateria.html'].includes(pagina)) location.replace('home.html');
+    const paginaDeProjeto = ['agenda.html', 'calendario.html', 'pesomateria.html'].includes(pagina);
+    if (!selecionado && paginaDeProjeto) location.replace('home.html');
     window.addEventListener('storage', () => {
-        if (selecionado && (wizard || ['agenda.html','pesomateria.html'].includes(pagina)) && (!registro(selecionado) || registro(selecionado).arquivado || registro(selecionado).removido)) location.replace('home.html');
+        if (!selecionado || !(wizard || paginaDeProjeto)) return;
+        const atual = registroValido(selecionado);
+        if (!atual || atual.arquivado || atual.removido) location.replace('home.html');
     });
     window.addEventListener('beforeunload', event => {
         if (window.CronometroEstudos?.obterEstado().estado !== 'ocioso' && window.CronometroEstudos) {
@@ -277,13 +329,6 @@
     } catch (erro) {
         const bloquear = () => { throw new Error('Armazenamento de projetos indisponível', { cause: erro }); };
         window.ProjetoStorage = { getItem: bloquear, setItem: bloquear, removeItem: bloquear };
-        window.ProjetosStore = { criar: bloquear, selecionar: bloquear, listar: bloquear, temAtual: () => false };
-        document.addEventListener('DOMContentLoaded', () => {
-            const aviso = document.createElement('p');
-            aviso.setAttribute('role', 'alert');
-            aviso.textContent = 'Não foi possível carregar os projetos. Os dados foram preservados. Verifique o armazenamento do navegador e recarregue para tentar recuperar a operação.';
-            document.body.replaceChildren(aviso);
-        });
-        console.error(erro);
+        window.ProjetosStore = { falhaInicializacao: erro, criar: bloquear, selecionar: bloquear, listar: bloquear, temAtual: () => false };
     }
 })();

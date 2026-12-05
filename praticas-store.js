@@ -105,7 +105,7 @@
         return escrever(projetoId, estado => {
             const registro = obterAtividade(estado, atividadeId, true);
             if (!alteracoes || typeof alteracoes !== 'object' || Array.isArray(alteracoes)
-                || Object.keys(alteracoes).some(k => !['nome', 'tipo', 'duracaoPlanejadaSegundos', 'importanciaProva', 'agendamento', 'presetXpId', 'perfilXp', 'pesoProva', 'duracaoModo', 'incluirNaCarga'].includes(k))) falhar('alterações inválidas');
+                || Object.keys(alteracoes).some(k => !['nome', 'tipo', 'duracaoPlanejadaSegundos', 'importanciaProva', 'agendamento', 'presetXpId', 'perfilXp', 'pesoProva', 'duracaoModo', 'incluirNaCarga', 'questoesDiscursivas'].includes(k))) falhar('alterações inválidas');
             const atualizada = dominio.validarAtividade({ ...registro.atividade, ...alteracoes });
             if (igual(atualizada, registro.atividade)) return registro;
             if (atualizada.tipo !== registro.atividade.tipo

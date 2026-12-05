@@ -20,8 +20,10 @@
     let estavaOculto = false;
     let baseMono = 0, baseCivil = 0, baseAcumulado = 0;
     function marcarRelogios() { baseMono = performance.now(); baseCivil = Date.now(); baseAcumulado = tempoDecorridoMs; estavaOculto = document.hidden; }
-    const projetoId = () => window.EstudoStore.obterProjetoAtualId();
-    const chaveTimer = () => 'cronometroV1:' + projetoId();
+    let contaTimer = null;
+    let envioPendente = false;
+    const projetoId = () => contaTimer ? contaTimer.projeto : window.EstudoStore.obterProjetoAtualId();
+    const chaveTimer = () => contaTimer ? JSON.stringify(['cronometro-conta', contaTimer.conta, projetoId()]) : 'cronometroV1:' + projetoId();
     const rotulo = select => select.selectedOptions[0]?.textContent || '';
 
     function salvarTimer() {
@@ -29,7 +31,8 @@
         if (window.ProjetosStore && !window.ProjetoStorage.getItem('dadosExame')) throw new Error('Projeto removido');
         localStorage.setItem(chaveTimer(), JSON.stringify({ versao: 1, id: sessaoId,
             projetoId: projetoId(), materia: rotulo(elementosAtivos.materia), contexto: contextoSessao,
-            inicio: inicioSessao.toISOString(), estado, tempoMs: tempoAtual(), salvoEm: Date.now(), contagemContinua: true }));
+            inicio: inicioSessao.toISOString(), estado, tempoMs: tempoAtual(), salvoEm: Date.now(), contagemContinua: true,
+            ...(contaTimer && envioPendente ? { envioPendente: true } : {}) }));
     }
     function tempoAtual() {
         if (estado !== 'rodando') return tempoDecorridoMs;
@@ -67,12 +70,21 @@
             return;
         }
         const id = projetoId();
-        await navigator.locks.request('cronometro:' + id, { ifAvailable: true }, async lock => {
+        const chaveLegada = contaTimer?.emailAnterior
+            ? JSON.stringify(['cronometro-conta', contaTimer.emailAnterior, id]) : null;
+        const recuperar = async lock => {
             if (!lock) { definirStatus(elementosAtivos, 'Cronômetro aberto em outra aba deste projeto. Feche essa aba e recarregue aqui.', true); return; }
             try {
                 window.ProjetosStore?.validarAtual?.();
-                window.EstudoStore.listarSessoes(); // recupera registro interrompido antes de ler o rascunho
+                if (!contaTimer) window.EstudoStore.listarSessoes(); // recupera registro interrompido antes de ler o rascunho
                 let raw = localStorage.getItem(chaveTimer());
+                if (raw === null && chaveLegada && chaveLegada !== chaveTimer()) {
+                    raw = localStorage.getItem(chaveLegada);
+                    if (raw !== null) {
+                        localStorage.setItem(chaveTimer(), raw);
+                        localStorage.removeItem(chaveLegada);
+                    }
+                }
                 if (raw && JSON.parse(raw).contexto?.tipo !== 'pratica' && window.HistoricoRepository?.possuiRegistro(JSON.parse(raw).id)) {
                     localStorage.removeItem(chaveTimer()); raw = null;
                 }
@@ -111,7 +123,10 @@
                         if (e.missao.atividadeId !== r.contexto.atividadeId || !e.missao.usaCronometro || r.contexto.projetoMateriaId) throw new Error('Contexto de prática inválido');
                         selecionarPratica(e.missao);
                     } else {
-                        window.MateriasStore.obterProjetoMateria(r.contexto.projetoMateriaId, r.projetoId);
+                        if (contaTimer) {
+                            if (!contaTimer.materias.some(m => m.id === r.contexto.projetoMateriaId)) throw new Error('Matéria indisponível');
+                            envioPendente = r.envioPendente === true;
+                        } else window.MateriasStore.obterProjetoMateria(r.contexto.projetoMateriaId, r.projetoId);
                         if (![...elementosAtivos.materia.options].some(o => o.value === r.contexto.projetoMateriaId)) {
                             const option = document.createElement('option'); option.value = r.contexto.projetoMateriaId; option.textContent = r.materia;
                             elementosAtivos.materia.appendChild(option);
@@ -125,6 +140,13 @@
                 await new Promise(resolve => { liberarAba = resolve; });
             } catch (erro) { falhaPersistencia(); }
             finally { projetoComTrava = null; }
+        };
+        await navigator.locks.request(contaTimer ? chaveTimer() : 'cronometro:' + id, { ifAvailable: true }, lock => {
+            // A versão anterior ainda pode estar aberta em outra aba.
+            if (lock && chaveLegada && chaveLegada !== chaveTimer()) {
+                return navigator.locks.request(chaveLegada, { ifAvailable: true }, recuperar);
+            }
+            return recuperar(lock);
         }).catch(() => falhaPersistencia());
     }
 
@@ -133,7 +155,7 @@
 
     function iniciarCronometro() {
         const elementos = obterElementos();
-        if (!elementos.display || !window.EstudoStore) return;
+        if (!elementos.display || (!contaTimer && !window.EstudoStore)) return;
         elementosAtivos = elementos;
 
         atualizarMaterias(elementos);
@@ -199,9 +221,10 @@
             return false;
         }
 
-        const p = window.MateriasStore.obterProjetoMateria(projetoMateriaId, projetoId());
-        const novaMateria = p.nomeExibicao ?? window.MateriasStore.resolverMateriaGlobal(p.materiaGlobalId).nomeCanonico;
-        opcoes = { ...opcoes, ...window.IdentidadeStore.vinculosSessao({ ...opcoes, projetoMateriaId, projetoId: projetoId() }) };
+        const p = contaTimer ? contaTimer.materias.find(m => m.id === projetoMateriaId) : window.MateriasStore.obterProjetoMateria(projetoMateriaId, projetoId());
+        if (!p) return false;
+        const novaMateria = contaTimer ? p.nome : p.nomeExibicao ?? window.MateriasStore.resolverMateriaGlobal(p.materiaGlobalId).nomeCanonico;
+        opcoes = contaTimer ? { projetoMateriaId } : { ...opcoes, ...window.IdentidadeStore.vinculosSessao({ ...opcoes, projetoMateriaId, projetoId: projetoId() }) };
         // A sessão já iniciada conserva continuação/recuperação mesmo após a virada de data.
         if (estado !== 'ocioso' && elementos.materia.value === projetoMateriaId && contextosIguais(contextoSessao, opcoes)) {
             return estado === 'parado' ? continuar() : false;
@@ -338,9 +361,16 @@
                 && revisao.dataPrevista <= calendario.dataLocal());
         }
         const plano = lerJson('materiaDoDia', {});
+        const dados = lerJson('dadosExame', {});
+        if (opcoes.blocoExtraId && !Object.hasOwn(plano, opcoes.diaJornada)) {
+            const extra = window.EstudoExtra.obter(opcoes.blocoExtraId, projetoId());
+            const hoje = calendario.dataLocal();
+            return extra.dataOrigem === hoje && extra.diaJornada === window.EstudoExtra.diaDeFolga(dados,
+                calendario.mapear(dados, Object.keys(plano).length), hoje);
+        }
         const dias = Object.keys(plano).sort((a, b) => Number(a.replace(/\D/g, '')) - Number(b.replace(/\D/g, '')))
             .map(dia => ({ dia }));
-        const acesso = calendario.projetarAcesso(lerJson('dadosExame', {}), dias)
+        const acesso = calendario.projetarAcesso(dados, dias)
             .find(dia => dia.dia === opcoes.diaJornada);
         return Boolean(acesso?.podeIniciar);
     }
@@ -356,14 +386,19 @@
                 const plano = lerJson('materiaDoDia', {});
                 const dias = Object.keys(plano).sort((a, b) => Number(a.replace(/\D/g, '')) - Number(b.replace(/\D/g, '')))
                     .map(dia => ({ dia }));
-                const acesso = window.CalendarioJornada.projetarAcesso(lerJson('dadosExame', {}), dias)
+                const dados = lerJson('dadosExame', {});
+                const acesso = window.CalendarioJornada.projetarAcesso(dados, dias)
                     .find(dia => dia.dia === opcoes.diaJornada);
                 const blocos = plano[opcoes.diaJornada] || [];
                 const extra = opcoes.blocoExtraId ? window.EstudoExtra.obter(opcoes.blocoExtraId, projetoId()) : null;
                 const origemValida = extra ? extra.projetoMateriaId === projetoMateriaId
                     && extra.diaJornada === opcoes.diaJornada && extra.dataOrigem === dataEstudo
                     : blocos.some(b => b.projetoMateriaId === projetoMateriaId && (!opcoes.blocoId || b.blocoId === opcoes.blocoId));
-                if (!acesso?.desbloqueado || acesso.dataPrevista !== dataEstudo || !origemValida) throw new Error('Contexto do estudo inválido');
+                const folga = extra && !acesso && extra.diaJornada === window.EstudoExtra.diaDeFolga(dados,
+                    window.CalendarioJornada.mapear(dados, dias.length), dataEstudo);
+                if (!origemValida || (!folga && (!acesso?.desbloqueado || acesso.dataPrevista !== dataEstudo))) {
+                    throw new Error('Contexto do estudo inválido');
+                }
             }
             if (!Array.from(elementos.materiaManual.options).some(o => o.value === projetoMateriaId)) return false;
             elementos.materiaManual.value = projetoMateriaId;
@@ -400,6 +435,7 @@
     }
 
     function continuar() {
+        if (envioPendente) return false;
         if (!elementosAtivos || !pronto || registroPraticaEmCurso || estado !== 'parado') return false;
         // Deslocar a origem mantém o acumulado e exclui todo o período pausado.
         inicioContagem = performance.now() - tempoDecorridoMs; marcarRelogios();
@@ -414,6 +450,7 @@
     }
 
     function zerar() {
+        if (envioPendente) return false;
         if (!elementosAtivos || !pronto || registroPraticaEmCurso || estado !== 'parado') return false;
         const idAtual = sessaoId;
         window.Dialogos.confirmar({
@@ -440,6 +477,7 @@
         if (contextoSessao.tipo === 'pratica') return registrarPraticaAtual();
         const materiaRegistrada = rotulo(elementos.materia);
         const duracaoSegundos = Math.max(1, Math.round(tempoDecorridoMs / 1000));
+        if (contaTimer) return registrarNaConta(duracaoSegundos);
         try {
             salvarTimer();
             window.EstudoStore.registrarCronometro({
@@ -463,6 +501,22 @@
         definirStatus(elementos, `${formatarPontos(duracaoSegundos / 60)} registrados em ${materiaRegistrada}.`);
         emitirEstado();
         return true;
+    }
+
+    async function registrarNaConta(segundos) {
+        registroPraticaEmCurso = envioPendente = true;
+        atualizarControles(elementosAtivos);
+        try {
+            salvarTimer();
+            await contaTimer.gravar({ sessaoId, projetoMateriaId: contextoSessao.projetoMateriaId,
+                inicio: inicioSessao.toISOString(), segundos });
+            localStorage.removeItem(chaveTimer());
+            envioPendente = false;
+            reiniciarEstado();
+            atualizarDisplay(elementosAtivos);
+            definirStatus(elementosAtivos, 'Estudo registrado.');
+        } catch { definirStatus(elementosAtivos, 'Registro pendente. Tente registrar novamente.', true); }
+        finally { registroPraticaEmCurso = false; atualizarControles(elementosAtivos); }
     }
 
     async function registrarPraticaAtual() {
@@ -516,7 +570,9 @@
             && contextoManual.dataEstudo === dataEstudo ? contextoManual : null;
         const plano = lerJson('materiaDoDia', {});
         const dataAlvo = dataEstudo || window.CalendarioJornada.dataLocal();
-        const diaAlvo = window.CalendarioJornada.mapear(lerJson('dadosExame', {}), Object.keys(plano).length).porData[dataAlvo];
+        const dadosExame = lerJson('dadosExame', {});
+        const mapa = window.CalendarioJornada.mapear(dadosExame, Object.keys(plano).length);
+        const diaAlvo = mapa.porData[dataAlvo] || window.EstudoExtra.diaDeFolga(dadosExame, mapa, dataAlvo);
         const materiaNoDia = (plano[diaAlvo] || []).some(b => b.projetoMateriaId === projetoMateriaId);
         const materiaNoProjeto = Object.values(plano).flat().some(b => b.projetoMateriaId === projetoMateriaId);
         const automatico = !contextual && diaAlvo && !materiaNoDia && materiaNoProjeto;
@@ -577,6 +633,11 @@
 
     function atualizarMaterias(elementos) {
         const selecaoAtual = elementos.materia.value;
+        if (contaTimer) {
+            preencherSelect(elementos.materia, contaTimer.materias, 'Selecione uma matéria', selecaoAtual);
+            atualizarControles(elementos);
+            return;
+        }
         const selecaoManualAtual = elementos.materiaManual?.value || '';
         const objetos = window.MateriasStore.listarProjetosMaterias(projetoId()).filter(p => !p.removida).map(p => ({
             projetoMateriaId: p.projetoMateriaId,
@@ -652,6 +713,7 @@
         elementos.parar.disabled = !pronto || registroPraticaEmCurso || estado === 'ocioso';
         elementos.parar.textContent = estado === 'parado' ? 'Zerar' : 'Pausa';
         elementos.registrar.disabled = !pronto || registroPraticaEmCurso || estado !== 'parado';
+        if (envioPendente) elementos.iniciar.disabled = elementos.parar.disabled = true;
         // A orientação sobre XP só faz sentido quando uma atividade prática está selecionada.
         const ajudaPraticas = document.getElementById('cronometro-praticas-ajuda');
         if (ajudaPraticas) ajudaPraticas.hidden = !String(elementos.materia.value || '').startsWith('pratica:');
@@ -804,4 +866,9 @@
     }
 
     window.CronometroEstudos = { executarComTravaOciosa, iniciarMateria, iniciarPratica, abrirPraticaNoCronometro, parar, continuar, zerar, registrarAtual, obterEstado, abrirRegistroManual };
+    window.CronometroEstudos.conectarConta = opcoes => {
+        if (elementosAtivos) return;
+        contaTimer = opcoes;
+        iniciarCronometro();
+    };
 })();

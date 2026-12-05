@@ -297,6 +297,9 @@
     border-style: solid !important;
 }
 .calendario-folga-pratica:focus-visible { outline: 3px solid var(--pixel-gold-bright); outline-offset: 2px; }
+.calendario-folga-aberta .calendario-dia-topo { gap: 4px; }
+.calendario-folga-aberta .calendario-dia-numero { overflow: hidden; text-overflow: ellipsis; flex-shrink: 1 !important; }
+.calendario-folga-aberta .calendario-dia-data { flex-shrink: 0; }
 .calendario-missao-estado { font-weight: 700; }
 
 .calendario-ajuda { font-size: .9rem; color: var(--pixel-gold-bright); text-shadow: none; margin-block: 20px; }
@@ -368,6 +371,13 @@
 #calendario-popup-fechar:hover { background: #f6aaa2; }
 
 .calendario-popup-secao { margin-block: 14px 22px; }
+.calendario-form-extra {
+    display: grid;
+    gap: 8px;
+    margin-block: 16px;
+    color: var(--texto-comum, var(--pixel-ink));
+}
+.calendario-form-extra button { justify-self: start; min-height: 44px; }
 .calendario-popup-secao h3 {
     font: bold 1rem var(--font-pixel-ui), Georgia, serif;
     margin: 0 0 12px;
@@ -484,6 +494,13 @@
     background: var(--pixel-surface-alt);
     font-style: italic;
 }
+.calendario-card-contexto {
+    display: block;
+    margin: -2px 0 2px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--texto-secundario);
+}
 .calendario-card-rodape {
     display: flex;
     flex-wrap: wrap;
@@ -513,7 +530,7 @@
 @media (max-width: 960px) {
     .calendario-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .calendario-celula-folga { display: none; }
-    .calendario-celula-folga.calendario-celula-pratica { display: block; }
+    .calendario-celula-folga-ativa { display: block; }
 }
 @media (max-width: 600px) {
     .calendario-container { padding-block: 20px; }

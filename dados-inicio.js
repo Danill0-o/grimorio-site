@@ -142,6 +142,56 @@ function quantosDiasTem(dataInicio, dataFinal, listaDiaDaSemana){ //conta os dia
     return contagem;
 };
 
+(function () {
+    'use strict';
+    const TIPOS_PROJETO = Object.freeze(['concurso', 'idioma', 'materia-unica']);
+    const FOCOS_CICLO_IDIOMA = Object.freeze(['equilibrado', 'imersao', 'conversacao']);
+    const SUBFRENTES_IDIOMA = Object.freeze([
+        Object.freeze({ id: 'escuta', nome: 'Escuta' }),
+        Object.freeze({ id: 'leitura', nome: 'Leitura' }),
+        Object.freeze({ id: 'fala', nome: 'Fala' }),
+        Object.freeze({ id: 'escrita', nome: 'Escrita' })
+    ]);
+    const idGlobalRegex = /^materia-global-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+    function obterTipoProjeto(dados) {
+        return TIPOS_PROJETO.includes(dados?.tipoProjeto) ? dados.tipoProjeto : 'concurso';
+    }
+
+    function pisoSessaoMinutosProjeto(dados) {
+        return obterTipoProjeto(dados) === 'concurso' ? 45 : 30;
+    }
+
+    function validarMetadadosProjeto(dados) {
+        if (!dados || typeof dados !== 'object' || Array.isArray(dados)) {
+            throw new Error('Dados do projeto inválidos.');
+        }
+        if (dados.tipoProjeto !== undefined && !TIPOS_PROJETO.includes(dados.tipoProjeto)) {
+            throw new Error('Tipo de projeto inválido.');
+        }
+        if (dados.focoCiclo !== undefined && dados.focoCiclo !== null && !FOCOS_CICLO_IDIOMA.includes(dados.focoCiclo)) {
+            throw new Error('Foco de ciclo inválido.');
+        }
+        if (dados.cicloNumero !== undefined && (!Number.isSafeInteger(dados.cicloNumero) || dados.cicloNumero < 1)) {
+            throw new Error('Número do ciclo inválido.');
+        }
+        if (dados.materiaPrincipalGlobalId !== undefined && dados.materiaPrincipalGlobalId !== null
+            && (typeof dados.materiaPrincipalGlobalId !== 'string' || !idGlobalRegex.test(dados.materiaPrincipalGlobalId))) {
+            throw new Error('Matéria principal do projeto inválida.');
+        }
+        return true;
+    }
+
+    window.ProjetosModo = Object.freeze({
+        TIPOS_PROJETO,
+        FOCOS_CICLO_IDIOMA,
+        SUBFRENTES_IDIOMA,
+        obterTipoProjeto,
+        pisoSessaoMinutosProjeto,
+        validarMetadadosProjeto
+    });
+})();
+
 
 //const dataInicioZ = new Date('2024-01-07T12:00:00Z');
 //const dataFinalZ = new Date("2024-01-31T12:00:00Z");

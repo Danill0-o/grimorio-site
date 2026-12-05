@@ -7,6 +7,9 @@ const refs = [
  {id:'estudo-caso-parecer',nome:'Estudo de caso / Parecer',extensao:'45 a 60 linhas',linhas:52.5,piso:3000,ideal:4350,idealMin:3900,antigo:4800,teto:5700,xp:110,qtd:156},
  {id:'peca-pratica',nome:'Peça prática completa',extensao:'90 a 150 linhas',linhas:120,piso:4800,ideal:8100,idealMin:7200,antigo:9000,teto:10800,xp:200,qtd:69}
 ];
+const tiposTempo = Object.freeze(['conversacao', 'imersao-guiada', 'vocabulario', 'projeto-pratico', 'exercicios']);
+const eTipoTempo = tipo => tiposTempo.includes(tipo);
+const eRegraPropria = tipo => tipo === 'taf' || tipo === 'simulado' || eTipoTempo(tipo);
 const falhar = m => {throw new Error(`Progressão de práticas: ${m}`);};
 const inteiro = (v,n) => {if(!Number.isSafeInteger(v)||v<1)falhar(`${n} inválido`);return v;};
 function interpolar(x,pontos) {
@@ -23,7 +26,7 @@ function validarPerfil(p,tipo) {
  if(!p||typeof p!=='object'||Array.isArray(p)||p.versao!==2||!['linhas','tempo-ideal'].includes(p.base))falhar('perfil de XP inválido');
  const campo=p.base==='linhas'?'linhas':'tempoIdealSegundos';
  if(Object.keys(p).length!==3||!Object.hasOwn(p,campo))falhar('campos do perfil inválidos');
- if(['taf','simulado'].includes(tipo))falhar('este tipo tem regra própria');
+ if(eRegraPropria(tipo))falhar('este tipo tem regra própria');
  const valor=p[campo];if(!Number.isFinite(valor)||valor<=0)falhar('referência inválida');
  if(p.base==='tempo-ideal')inteiro(valor,'tempo ideal');
  const resultado={versao:2,base:p.base,[campo]:valor};
@@ -50,10 +53,10 @@ function obterPreset(id) {
  if(id.endsWith('-v1'))return {presetId:id,nome:r.nome,extensao:r.extensao,legado:true,linhasReferencia:r.linhas,minimoSegundos:r.piso,alvoMinimoSegundos:r.idealMin,alvoSegundos:r.antigo,maximoSegundos:r.teto,xpNominal:r.antigo*13/600,xpNominalUnidades:r.antigo*13/10,conclusoesNivel100:r.qtd};
  return {...porLinhas(r.linhas),presetId:id,nome:r.nome,extensao:r.extensao,legado:false,alvoMinimoSegundos:r.idealMin,alvoFaixaMaximoSegundos:r.antigo};
 }
-function validarPreset(id,tipo) {if(id===null)return null;obterPreset(id);if(['taf','simulado'].includes(tipo))falhar('este tipo não usa presets de produção escrita');return id;}
+function validarPreset(id,tipo) {if(id===null)return null;obterPreset(id);if(eRegraPropria(tipo))falhar('este tipo não usa presets de produção escrita');return id;}
 function obterParametros({tipo,presetXpId=null,perfilXp=null,duracaoPlanejadaSegundos=10800}) {
  if(presetXpId!==null&&perfilXp!==null)falhar('escolha preset ou perfil proporcional');
- if(tipo==='taf'||tipo==='simulado') {
+ if(eRegraPropria(tipo)) {
   if(presetXpId!==null||perfilXp!==null)falhar('este tipo tem regra própria');
   if(tipo==='simulado') {
    const ideal=inteiro(duracaoPlanejadaSegundos,'duração do simulado');
@@ -68,10 +71,11 @@ function calcularXpMissao({tipo,presetXpId=null,perfilXp=null,duracaoPlanejadaSe
  if(typeof concluida!=='boolean'||!Number.isSafeInteger(tempoRegistradoSegundos)||tempoRegistradoSegundos<0)falhar('realização ou segundos inválidos');
  const p=obterParametros({tipo,presetXpId,perfilXp,duracaoPlanejadaSegundos});let zona,xpUnidades=0;
  if(tipo==='taf'){zona='tempo-taf';xpUnidades=tempoRegistradoSegundos;}
+ else if(eTipoTempo(tipo)){if(!concluida)zona='aguardando-conclusao';else{zona='tempo-pratica';xpUnidades=tempoRegistradoSegundos;}}
  else if(!p)zona='sem-preset';else if(!concluida)zona='aguardando-conclusao';
  else if(tempoRegistradoSegundos<p.minimoSegundos){zona='abaixo-piso';xpUnidades=tempoRegistradoSegundos;}
  else{zona=tempoRegistradoSegundos<=p.maximoSegundos?'faixa-operacional':'acima-teto';xpUnidades=p.xpNominalUnidades;}
- return {presetXpId,perfilXp:perfilXp===null?null:{...perfilXp},xpUnidades,xp:xpUnidades/60,xpNominal:p?.xpNominal??0,zona,unidadesMaximasNivel:tipo==='taf'?2160000:p?p.xpNominalUnidades*p.conclusoesNivel100:null,conclusoesNivel100:p?.conclusoesNivel100??null};
+ return {presetXpId,perfilXp:perfilXp===null?null:{...perfilXp},xpUnidades,xp:xpUnidades/60,xpNominal:p?.xpNominal??0,zona,unidadesMaximasNivel:tipo==='taf'||eTipoTempo(tipo)?2160000:p?p.xpNominalUnidades*p.conclusoesNivel100:null,conclusoesNivel100:p?.conclusoesNivel100??null};
 }
 function limiaresNiveis({razao,unidadesMaximas}) {
  if(!Number.isFinite(razao)||razao<=1||!Number.isSafeInteger(unidadesMaximas)||unidadesMaximas<100)falhar('parâmetros da curva inválidos');
@@ -97,7 +101,7 @@ function nivelProducao(resultados) {
 function projetarAtividade({missoes,tipo}) {
  if(!Array.isArray(missoes))falhar('atividades práticas devem ser uma lista');const ids=new Set();let xpUnidades=0,concluidas=0;
  const resultados=missoes.map(m=>{if(typeof m.missaoId!=='string'||!m.missaoId||ids.has(m.missaoId))falhar('identidade de atividade prática inválida ou duplicada');ids.add(m.missaoId);const xp=calcularXpMissao({...m,tipo});xpUnidades+=xp.xpUnidades;if(!Number.isSafeInteger(xpUnidades))falhar('total de XP excede o limite seguro');if(m.concluida)concluidas++;return {missaoId:m.missaoId,...xp};});
- return {xpUnidades,xp:xpUnidades/60,concluidas,missoes:resultados,...(tipo==='taf'?projetarNivel(xpUnidades,{razao:1.025,unidadesMaximas:2160000}):nivelProducao(resultados))};
+ return {xpUnidades,xp:xpUnidades/60,concluidas,missoes:resultados,...(tipo==='taf'||eTipoTempo(tipo)?projetarNivel(xpUnidades,{razao:1.025,unidadesMaximas:2160000}):nivelProducao(resultados))};
 }
-window.PraticasProgressao=Object.freeze({listarPresets:()=>refs.map(r=>obterPreset(r.id+'-v2')),obterPreset,validarPreset,validarPerfil,resolverPerfil,obterParametros,calcularXpMissao,projetarAtividade,limiaresNiveis,projetarNivel});
+window.PraticasProgressao=Object.freeze({tiposTempo,eTipoTempo,listarPresets:()=>refs.map(r=>obterPreset(r.id+'-v2')),obterPreset,validarPreset,validarPerfil,resolverPerfil,obterParametros,calcularXpMissao,projetarAtividade,limiaresNiveis,projetarNivel});
 })();

@@ -6,10 +6,10 @@
 <meta charset="UTF-8">
 <script src="tema-inicial.js?v=etapa4-20261116"></script>
 <script src="armazenamento-offline.js?v=interface-20261118"></script>
-<script src="iniciar-offline.js?v=tema-inicial-20261102"></script>
+<script src="iniciar-offline.js?v=recuperacao-20261120"></script>
     <script type="application/grimorio" src="praticas-progressao.js?v=praticas-ui-20261029"></script><script type="application/grimorio" src="praticas-recomendacoes.js?v=praticas-e8-20261026"></script><script type="application/grimorio" src="atividades-praticas.js?v=praticas-tipos-20261029"></script><script type="application/grimorio" src="praticas-schema.js?v=pratica-excluir-20261118"></script>
     <script type="application/grimorio" src="reagendamento-schema.js?v=r2-20261103"></script>
-    <script type="application/grimorio" src="backup-local.js?v=revisoes-configuraveis-20261112"></script>
+    <script type="application/grimorio" src="backup-local.js?v=recuperacao-20261120"></script>
     <script type="application/grimorio" src="acessibilidade.js?v=konami-20261116"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Seu Grimório — Histórico de estudos</title>
@@ -21,7 +21,7 @@
     <link rel="stylesheet" href="css/historico.css">
     <link rel="stylesheet" href="css/sistema-ia.css?v=interface-20261118">
     <link rel="stylesheet" href="css/icones-pixel.css?v=ajuda-separada-20261102">
-    <script type="application/grimorio" src="projetos-store.js?v=interface-20261118"></script><script type="application/grimorio" src="praticas-store.js?v=pratica-excluir-20261118"></script>
+    <script type="application/grimorio" src="projetos-store.js?v=recuperacao-20261120"></script><script type="application/grimorio" src="praticas-store.js?v=pratica-excluir-20261118"></script>
     <script type="application/grimorio" src="materias-store.js?v=fusao-xp-20261102"></script>
     <script type="application/grimorio" src="identidade-store.js?v=d061-20261101"></script>
     <script type="application/grimorio" src="historico-repository.js?v=excluir-extra-20261030"></script>
@@ -68,6 +68,7 @@
                 <label>De<input type="date" id="historico-de"></label>
                 <label>Até<input type="date" id="historico-ate"></label>
                 <label>Matéria<select id="historico-materia"><option value="">Todas as matérias</option></select></label>
+                <label id="historico-subfrente-campo" hidden>Habilidade<select id="historico-subfrente"><option value="">Todas as habilidades</option></select></label>
                 <label>Projeto<select id="historico-projeto"><option value="">Todos os projetos</option></select></label>
                 <label>Tipo<select id="historico-tipo"><option value="">Todos os registros</option><option value="estudo">Estudo</option><option value="revisao">Revisão</option><option value="extra">Extras e suas revisões</option><option value="outros">Outros registros</option></select></label>
                 <label>Agrupar gráficos<select id="historico-agrupamento"><option value="semana">Por semana</option><option value="mes">Por mês</option></select></label>

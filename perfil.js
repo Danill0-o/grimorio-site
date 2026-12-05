@@ -254,7 +254,7 @@
             || a.nomeCanonico.localeCompare(b.nomeCanonico, 'pt-BR') || a.materiaGlobalId.localeCompare(b.materiaGlobalId));
     }
 
-    function criarCardMateria(m) {
+    function criarCardMateria(m, subfrentes = []) {
         const patente = PATENTES_BRASAO[m.titulo] || PATENTES_BRASAO.Iniciante;
         const card = elemento('article', undefined, `materia-level-card${m.nivel === 100 ? ' is-max' : ''}`);
         card.dataset.materiaGlobalId = m.materiaGlobalId;
@@ -284,6 +284,32 @@
             metricas.append(elemento('p', plural(m.quantidadeSessoesDominio, 'sessão no domínio', 'sessões no domínio'), 'perfil-card-sessoes'));
         }
 
+        let blocoSubfrentes = null;
+        if (Array.isArray(subfrentes) && subfrentes.length > 0) {
+            blocoSubfrentes = elemento('section', undefined, 'perfil-subfrentes');
+            blocoSubfrentes.setAttribute('aria-label', `Tempo por habilidade em ${m.nomeCanonico}`);
+            blocoSubfrentes.append(elemento('p', 'Tempo por habilidade', 'perfil-subfrentes-titulo'));
+            const ul = elemento('ul', undefined, 'perfil-subfrentes-lista');
+            for (const sf of subfrentes) {
+                const li = elemento('li', undefined, 'perfil-subfrente-item');
+                if (sf.subfrenteId) li.dataset.subfrenteId = sf.subfrenteId;
+                const linha = elemento('div', undefined, 'perfil-subfrente-linha');
+                const pctTexto = `${Math.round(sf.percentual)}%`;
+                linha.append(
+                    elemento('span', sf.nome, 'perfil-subfrente-nome'),
+                    elemento('span', `${tempo(sf.segundos)} (${pctTexto})`, 'perfil-subfrente-valor')
+                );
+                const trilho = elemento('div', undefined, 'perfil-subfrente-trilho');
+                trilho.setAttribute('aria-hidden', 'true');
+                const preench = elemento('span', undefined, 'perfil-subfrente-barra');
+                preench.style.width = `${Math.max(2, Math.min(100, sf.percentual))}%`;
+                trilho.append(preench);
+                li.append(linha, trilho);
+                ul.append(li);
+            }
+            blocoSubfrentes.append(ul);
+        }
+
         const avanco = elemento('div', undefined, 'perfil-avanco');
         const barra = elemento('progress', undefined, 'perfil-barra-rpg');
         barra.max = 100;
@@ -295,13 +321,17 @@
             elemento('p', m.nivel === 100 ? 'Nível máximo · seu tempo continua acumulando' : `Faltam ${tempo(Math.ceil(m.pontosParaProximoNivel * 60))} para o nível ${m.nivel + 1}`)
         );
 
-        card.append(topo, elemento('h3', m.nomeCanonico), metricas, avanco);
+        if (blocoSubfrentes) card.append(topo, elemento('h3', m.nomeCanonico), metricas, blocoSubfrentes, avanco);
+        else card.append(topo, elemento('h3', m.nomeCanonico), metricas, avanco);
         return card;
     }
 
     function carregarDadosPerfil() {
         const materias = EstudoStore.listarDominioGlobal()
             .filter(m => MateriasStore.resolverMateriaGlobal(m.materiaGlobalId).status !== 'excluida');
+        const subfrentesPorGlobal = typeof EstudoStore.listarSubfrentesDominio === 'function'
+            ? EstudoStore.listarSubfrentesDominio()
+            : new Map();
         const sessoes = EstudoStore.listarSessoes();
         const global = EstudoStore.obterProgressaoGlobal();
         const total = sessoes.reduce((soma, sessao) => soma + Number(sessao.duracaoSegundos), 0) + global.segundosPraticas;
@@ -311,7 +341,7 @@
         const retencao = window.PerfilRetencao
             ? window.PerfilRetencao.calcular({ sessoes, materias, global, praticas, identidade: identidadeAtual })
             : null;
-        return { materias, sessoes, global, total, projetos, praticas, identidadeAtual, retencao };
+        return { materias, subfrentesPorGlobal, sessoes, global, total, projetos, praticas, identidadeAtual, retencao };
     }
 
     function renderizar() {
@@ -321,7 +351,7 @@
         if (!lista || !status) return;
         renderizando = true;
         try {
-            const { materias, global, total, projetos, retencao } = carregarDadosPerfil();
+            const { materias, subfrentesPorGlobal, global, total, projetos, retencao } = carregarDadosPerfil();
 
             ultimoNivelGlobal = global.nivel;
             ultimasDesbloqueadas = retencao ? (retencao.todasDesbloqueadas || retencao.conquistasDesbloqueadas) : [];
@@ -343,7 +373,7 @@
                     : '0 matérias';
             }
 
-            const cards = materiasFiltradas.map(criarCardMateria);
+            const cards = materiasFiltradas.map(m => criarCardMateria(m, subfrentesPorGlobal.get(m.materiaGlobalId) || []));
             lista.replaceChildren(...cards);
             el('perfil-tempo').textContent = tempo(total);
             el('perfil-materias').textContent = numero(materias.length);

@@ -6,12 +6,12 @@
 <meta charset="UTF-8">
 <script src="tema-inicial.js?v=etapa4-20261116"></script>
 <script src="armazenamento-offline.js?v=interface-20261118"></script>
-<script src="iniciar-offline.js?v=tema-inicial-20261102"></script>
+<script src="iniciar-offline.js?v=recuperacao-20261120"></script>
     <script type="application/grimorio" src="praticas-progressao.js?v=praticas-ui-20261029"></script><script type="application/grimorio" src="praticas-recomendacoes.js?v=praticas-e8-20261026"></script><script type="application/grimorio" src="atividades-praticas.js?v=carga-diaria-20261113"></script><script type="application/grimorio" src="praticas-schema.js?v=pratica-excluir-20261118"></script>
     <script type="application/grimorio" src="reagendamento-schema.js?v=reagendamento-r6"></script>
-    <script type="application/grimorio" src="backup-local.js?v=revisoes-configuraveis-20261112"></script>
+    <script type="application/grimorio" src="backup-local.js?v=recuperacao-20261120"></script>
     <script type="application/grimorio" src="acessibilidade.js?v=konami-20261116"></script>
-    <script type="application/grimorio" src="projetos-store.js?v=interface-20261118"></script><script type="application/grimorio" src="praticas-store.js?v=pratica-excluir-20261118"></script>
+    <script type="application/grimorio" src="projetos-store.js?v=recuperacao-20261120"></script><script type="application/grimorio" src="praticas-store.js?v=pratica-excluir-20261118"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Criar projeto de estudos</title>
     <script type="application/grimorio">
@@ -45,11 +45,39 @@
 <div class="container border wizard-paper">
 <form id="nome_projetoForm" novalidate>
 <section data-painel="0" aria-labelledby="titulo-projeto">
-<p class="wizard-chapter">Etapa 1 de 4</p><h2 id="titulo-projeto" tabindex="-1">Seu projeto</h2><p>Dê um nome ao plano e defina o período de preparação.</p>
+<p class="wizard-chapter">Etapa 1 de 4</p><h2 id="titulo-projeto" tabindex="-1">Seu projeto</h2><p id="wizard-projeto-subtitulo">Dê um nome ao plano e defina o período de preparação.</p>
+<fieldset id="wizard-modo-grupo" class="wizard-modo-grupo">
+<legend>Tipo de estudo</legend>
+<div class="wizard-modo-grid">
+<label class="wizard-modo-card"><input type="radio" name="wizard-tipo-projeto" id="modo-concurso" value="concurso" checked><span class="wizard-modo-conteudo"><strong>Concurso ou prova</strong><small>Várias matérias com questões e pesos</small></span></label>
+<label class="wizard-modo-card"><input type="radio" name="wizard-tipo-projeto" id="modo-idioma" value="idioma"><span class="wizard-modo-conteudo"><strong>Idioma</strong><small>Escuta, Leitura, Fala e Escrita no mesmo idioma</small></span></label>
+<label class="wizard-modo-card"><input type="radio" name="wizard-tipo-projeto" id="modo-materia-unica" value="materia-unica"><span class="wizard-modo-conteudo"><strong>Matéria única</strong><small>Foco em uma única matéria ou habilidade</small></span></label>
+</div>
+<p id="wizard-modo-edicao-aviso" class="wizard-dica" hidden>O tipo de estudo e a matéria principal são preservados durante a edição.</p>
+</fieldset>
+<div id="wizard-principal-grupo" class="wizard-principal-grupo" hidden>
+<label class="project-name" for="wizard-materia-principal"><span id="wizard-principal-rotulo">Idioma</span><input class="form-control" id="wizard-materia-principal" maxlength="60" autocomplete="off" placeholder="Ex.: Inglês"></label>
+<div id="wizard-idiomas-chips" class="wizard-chips" role="group" aria-label="Sugestões de idiomas">
+<button type="button" class="wizard-chip" data-idioma-sugestao="Inglês">Inglês</button>
+<button type="button" class="wizard-chip" data-idioma-sugestao="Espanhol">Espanhol</button>
+<button type="button" class="wizard-chip" data-idioma-sugestao="Francês">Francês</button>
+<button type="button" class="wizard-chip" data-idioma-sugestao="Alemão">Alemão</button>
+<button type="button" class="wizard-chip" data-idioma-sugestao="Italiano">Italiano</button>
+<button type="button" class="wizard-chip" data-idioma-sugestao="Japonês">Japonês</button>
+</div>
+<label id="wizard-principal-catalogo-grupo" for="wizard-principal-catalogo" hidden>Ou escolher matéria já cadastrada<select class="form-select" id="wizard-principal-catalogo"><option value="">Digitar nova matéria</option></select></label>
+</div>
 <div class="project-fields">
 <label class="project-name" for="nome_exame">Nome do projeto<input class="form-control" id="nome_exame" placeholder="Ex.: ENEM ou Receita Federal" required></label>
 <label for="dataInicio">Data de início<input class="form-control" type="date" id="dataInicio" required></label>
-<label for="dataFinal">Data da prova<input class="form-control" type="date" id="dataFinal" required></label>
+<label for="dataFinal"><span id="dataFinal-rotulo">Data da prova</span><input class="form-control" type="date" id="dataFinal" required></label>
+<div id="wizard-ciclo-duracao" class="wizard-ciclo-duracao" role="group" aria-label="Duração rápida do ciclo" hidden>
+<span class="wizard-ciclo-rotulo">Duração rápida do ciclo:</span>
+<button type="button" class="wizard-chip" data-ciclo-dias="30">30 dias</button>
+<button type="button" class="wizard-chip" data-ciclo-dias="60">60 dias</button>
+<button type="button" class="wizard-chip" data-ciclo-dias="90">90 dias</button>
+<button type="button" class="wizard-chip" data-ciclo-dias="180">180 dias</button>
+</div>
 </div></section>
 <section data-painel="1" aria-labelledby="titulo-rotina" hidden>
 <p class="wizard-chapter">Etapa 2 de 4</p><h2 id="titulo-rotina" tabindex="-1">Quando você vai estudar?</h2><p>Escolha os dias da semana e quanto tempo você tem por dia.</p>
@@ -99,7 +127,8 @@
 </fieldset>
 </section></form>
 <section data-painel="2" aria-labelledby="titulo-materias" hidden>
-<p class="wizard-chapter">Etapa 3 de 4</p><h2 id="titulo-materias" tabindex="-1">O que você vai estudar?</h2><p>Adicione as matérias do edital ou escolha entre as que você já cadastrou.</p>
+<p class="wizard-chapter">Etapa 3 de 4</p><h2 id="titulo-materias" tabindex="-1">O que você vai estudar?</h2><p id="wizard-materias-subtitulo">Adicione as matérias do edital ou escolha entre as que você já cadastrou.</p>
+<div id="wizard-materias-concurso">
 <h3 class="conteudo-grupo">Matérias</h3>
 <div class="wizard-grimorio-acoes">
 <button type="button" id="abrir-livro-materias" class="btn btn-livro-materias" aria-haspopup="dialog" aria-controls="livro-materias-dialog">
@@ -150,6 +179,21 @@
 <table id="table-materias"><caption>Matérias adicionadas</caption>
 <thead><tr><th scope="col">#</th><th scope="col">Matéria</th><th scope="col">Questões</th><th scope="col">Peso</th><th scope="col">Afinidade</th><th scope="col">Excluir</th></tr></thead><tbody id="table-body"></tbody></table>
 </div><label class="question-total" for="totalQuestoes">Total de questões <input id="totalQuestoes" type="number" value="0" readonly></label>
+</div>
+<div id="wizard-idioma-painel" class="wizard-idioma-painel" hidden>
+<fieldset id="wizard-foco-ciclo" class="wizard-foco-ciclo">
+<legend>Foco do ciclo</legend>
+<div class="wizard-foco-grid">
+<label class="wizard-foco-card"><input type="radio" name="wizard-foco-ciclo" id="foco-equilibrado" value="equilibrado" checked><span>Equilibrado</span></label>
+<label class="wizard-foco-card"><input type="radio" name="wizard-foco-ciclo" id="foco-imersao" value="imersao"><span>Imersão</span></label>
+<label class="wizard-foco-card"><input type="radio" name="wizard-foco-ciclo" id="foco-conversacao" value="conversacao"><span>Conversação</span></label>
+</div>
+</fieldset>
+<div id="wizard-idioma-habilidades" class="wizard-habilidades-grid"></div>
+</div>
+<div id="wizard-materia-unica-painel" class="wizard-materia-unica-painel" hidden>
+<div id="wizard-materia-unica-resumo" class="wizard-materia-unica-card"></div>
+</div>
 <section id="praticas-cadastro" class="praticas-cadastro" aria-labelledby="praticas-titulo">
 <div class="praticas-cabecalho"><h3 id="praticas-titulo">Atividades práticas</h3></div>
 <p id="praticas-aviso">Planeje treinos como redações, simulados e testes físicos (TAF).</p>
@@ -158,7 +202,12 @@
 <h4 id="pratica-editor-titulo">Nova atividade prática</h4>
 <form id="pratica-form" novalidate aria-labelledby="pratica-editor-titulo" aria-describedby="praticas-aviso">
 <fieldset id="pratica-campos" class="pratica-campos">
-<label for="pratica-tipo">Tipo<select id="pratica-tipo" class="form-select" required aria-describedby="pratica-tipo-ajuda"></select><small id="pratica-tipo-ajuda"></small></label><div id="pratica-detalhes" hidden>
+<label for="pratica-tipo">Tipo<select id="pratica-tipo" class="form-select" required aria-describedby="pratica-tipo-ajuda"></select><small id="pratica-tipo-ajuda"></small></label>
+<div id="pratica-incluir-carga-grupo" class="pratica-carga-grupo" hidden>
+<label class="form-check" for="pratica-incluir-carga"><input class="form-check-input" id="pratica-incluir-carga" type="checkbox" aria-describedby="pratica-incluir-carga-ajuda" checked>Incluir o tempo dedicado a esta atividade no cronograma diário</label>
+<small id="pratica-incluir-carga-ajuda">Desmarque para agendar a atividade fora do tempo diário de estudo.</small>
+</div>
+<div id="pratica-detalhes" hidden>
 <label id="pratica-nome-grupo" hidden for="pratica-nome">Nome da atividade<input id="pratica-nome" class="form-control" autocomplete="off" placeholder="Nome da atividade"></label>
 <label for="pratica-preset-xp">Modelo da atividade<select id="pratica-preset-xp" class="form-select" aria-describedby="pratica-preset-xp-ajuda"></select><small id="pratica-preset-xp-ajuda"></small></label>
 <div id="pratica-xp-personalizado" hidden>
@@ -166,18 +215,19 @@
 <label for="pratica-xp-tempo" id="pratica-xp-tempo-grupo">Tempo de referência (minutos)<input id="pratica-xp-tempo" class="form-control" type="number" min="0.0166666667" step="any"></label>
 </div>
 <label class="form-check" for="pratica-duracao-referencia"><input class="form-check-input" id="pratica-duracao-referencia" type="checkbox" checked><span id="pratica-duracao-referencia-rotulo">Usar o tempo sugerido para este modelo</span></label>
-<label for="pratica-duracao"><span id="pratica-duracao-rotulo">Duração planejada (minutos)</span><input id="pratica-duracao" class="form-control" type="number" min="0" step="any" inputmode="decimal" aria-describedby="pratica-duracao-ajuda"><small id="pratica-duracao-ajuda">Informe sua estimativa.</small></label>
-<div id="pratica-incluir-carga-grupo" class="pratica-carga-grupo">
-<label class="form-check" for="pratica-incluir-carga"><input class="form-check-input" id="pratica-incluir-carga" type="checkbox" checked>Contar esta atividade no tempo diário</label>
-<small id="pratica-incluir-carga-ajuda">Desmarque se quiser fazer esta atividade fora do tempo diário de estudo.</small>
+<label class="pratica-duracao-grupo" for="pratica-duracao"><span id="pratica-duracao-rotulo">Duração planejada (minutos)</span><input id="pratica-duracao" class="form-control" type="number" min="0" step="any" inputmode="decimal" aria-describedby="pratica-duracao-ajuda"><small id="pratica-duracao-ajuda">Informe sua estimativa.</small></label>
+<fieldset class="pratica-importancia"><legend>Peso na prova</legend><div class="pratica-pontuacao">
+<div id="pratica-discursivas" class="pratica-discursivas" hidden>
+<label for="pratica-discursivas-quantidade">Número de questões<input id="pratica-discursivas-quantidade" class="form-control" type="number" min="1" max="9007199254740991" step="1" inputmode="numeric" disabled></label>
+<label for="pratica-discursivas-pontos">Pontos por questão<input id="pratica-discursivas-pontos" class="form-control" type="number" min="0" max="9007199254740991" step="any" inputmode="decimal" disabled></label>
 </div>
-<fieldset class="pratica-importancia"><legend>Peso na prova <small>(opcional na frequência manual)</small></legend><p id="pratica-importancia-ajuda" class="pratica-importancia-dica">Informe quantos pontos esta atividade vale na prova para sugerirmos ou calcularmos a frequência ideal de treino.</p><div class="pratica-pontuacao">
 <label for="pratica-pontos">Pontuação máxima da atividade<input id="pratica-pontos" class="form-control" type="number" min="0" step="any" inputmode="decimal"></label>
 <label for="pratica-total" id="pratica-total-grupo">Pontuação total da prova (questões e atividade)<input id="pratica-total" class="form-control" type="number" min="0" step="any" inputmode="decimal"></label>
-</div></fieldset>
+</div><p id="pratica-importancia-ajuda" class="pratica-importancia-dica">Informe a pontuação da atividade e o total da prova para receber uma sugestão de frequência. Você também pode escolher a frequência sem informar esses valores.</p></fieldset>
 <fieldset id="pratica-agendamento" class="pratica-agendamento">
-<label for="pratica-periodicidade">Frequência do treino <span id="pratica-sugestao-frequencia" hidden> · Sugestão no período: <strong></strong></span><select id="pratica-periodicidade" class="form-select"><option value="" disabled>Escolha a frequência</option><option value="automatica">Automática (pelo peso na nota)</option><option value="semanal">Semanal (toda semana)</option><option value="quinzenal">Quinzenal (a cada 14 dias)</option><option value="mensal">Mensal (a cada 28 dias)</option></select></label>
-<p id="pratica-automatico-ajuda" hidden>Preencha as matérias e os pesos para ver a frequência sugerida.</p>
+<label for="pratica-periodicidade">Frequência do treino<select id="pratica-periodicidade" class="form-select"><option value="" disabled>Escolha a frequência</option><option value="automatica">Automática (pelo peso na nota)</option><option value="semanal">Semanal (toda semana)</option><option value="quinzenal">Quinzenal (a cada 14 dias)</option><option value="mensal">Mensal (a cada 28 dias)</option></select></label>
+<p id="pratica-automatico-ajuda" hidden>A frequência automática usa os pontos da atividade e o total da prova calculado com as matérias e atividades cadastradas.</p>
+<p id="pratica-sugestao-frequencia" role="status" hidden>Sugestão de <strong></strong> no período.</p>
 <fieldset id="pratica-agendamento-detalhes" class="pratica-agendamento-detalhes" hidden disabled>
 <div class="pratica-dias-bloco"><span class="pratica-subrotulo" id="pratica-dias-rotulo">Dias da semana da atividade</span><label class="form-check pratica-marcar-todos" for="pratica-dias-marcar-todos"><input class="form-check-input" id="pratica-dias-marcar-todos" type="checkbox">Marcar todos</label><div id="pratica-dias-semana" class="pratica-dias-grid" role="group" aria-labelledby="pratica-dias-rotulo"></div><small id="pratica-dias-ajuda"></small></div>
 <label for="pratica-inicio-modo">Quando deseja iniciar a atividade?<select id="pratica-inicio-modo" class="form-select"><option value="inicio">Desde o início do projeto</option><option value="data">Em data específica</option><option value="estagio">Depois de avançar nas matérias</option></select></label>

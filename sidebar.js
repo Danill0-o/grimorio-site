@@ -41,7 +41,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   const link=document.createElement('a');if(id)link.id=id;
   link.setAttribute('data-menu-projeto','');link.href=href;link.textContent=texto;return link;
  };
- const ordem=e=>['abrir-praticas','atalho-praticas'].includes(e.id)?4:['reagendamento-jornada-abrir','atalho-reorganizar'].includes(e.id)?4.5:e.id==='jornada-temas'?9:({'perfil.html':0,'conquistas.html':0.5,'home.html':1,'agenda.html':2,'calendario.html':3,'pesomateria.html':5,'index.html':6,'materias.html':7,'historico.html':8}[e.getAttribute('href')?.split('?')[0]]??-1);
+ const ordem=e=>['abrir-praticas','atalho-praticas'].includes(e.id)?4:['reagendamento-jornada-abrir','atalho-reorganizar'].includes(e.id)?4.5:e.id==='abrir-caderno-projeto'?4.8:e.id==='jornada-temas'?9:({'perfil.html':0,'conquistas.html':0.5,'home.html':1,'agenda.html':2,'calendario.html':3,'pesomateria.html':5,'index.html':6,'materias.html':7,'historico.html':8}[e.getAttribute('href')?.split('?')[0]]??-1);
  const atualizarAriaCurrent=()=>{
   for(const link of menu.querySelectorAll('a[href]'))link.removeAttribute('aria-current');
   for(const link of menu.querySelectorAll('a[href]')){

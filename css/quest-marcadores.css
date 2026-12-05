@@ -13,6 +13,9 @@
     width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated;
     animation: quest-pulso 1.6s ease-in-out infinite;
 }
+html body :is(button, a):has(> .quest-marcador):is(:hover, :active) { transform: none; }
+:is(button, a) > .quest-marcador { cursor: inherit; }
+:is(button, a) > .quest-marcador img { pointer-events: none; }
 .quest-marcador:focus-visible { outline: 2px solid var(--pixel-ink); outline-offset: 2px; }
 @keyframes quest-pulso { 0%,100% { transform: scale(.88); } 50% { transform: scale(1.08); } }
 .quest-ajuda {

@@ -22,6 +22,8 @@
         definirTexto(painel, '[data-projeto-nome]', resumo.nome);
         definirTexto(painel, '[data-projeto-inicio]', resumo.inicio);
         definirTexto(painel, '[data-projeto-fim]', resumo.fim);
+        const rotuloFim = painel.querySelector('[data-projeto-fim-rotulo]') || painel.querySelector('[data-projeto-fim]')?.previousElementSibling;
+        if (rotuloFim) rotuloFim.textContent = resumo.rotuloFim;
         definirTexto(painel, '[data-projeto-restantes]', resumo.diasRestantes);
         definirTexto(painel, '[data-projeto-carga]', resumo.carga);
         definirTexto(painel, '[data-projeto-progresso-label]', `${Math.round(resumo.progresso)}%`);
@@ -29,8 +31,14 @@
         if (barra) barra.style.width = `${resumo.progresso}%`;
     }
 
+    function obterTipoProjeto(dados) {
+        if (window.ProjetosModo?.obterTipoProjeto) return window.ProjetosModo.obterTipoProjeto(dados);
+        return dados?.tipoProjeto === 'idioma' || dados?.tipoProjeto === 'materia-unica' ? dados.tipoProjeto : 'concurso';
+    }
+
     function calcularResumo(dados) {
         const projetoId = obterProjetoId(dados);
+        const tipoProjeto = obterTipoProjeto(dados);
         const materias = lerArray('objetosNormalizados');
         const sessoes = (window.EstudoStore ? window.EstudoStore.listarSessoes() : lerArray('sessoesEstudo')).filter((sessao) => pertenceAoProjeto(sessao, projetoId));
         const cargaTotal = Math.max(1, Number(dados.carga_horaria_disponivel) || Number((window.ProjetoStorage || localStorage).getItem('carga_horaria_disponivel')) || 1);
@@ -46,7 +54,8 @@
             nome: dados.nomeExame || 'Projeto sem nome',
             inicio: dados.dataInicioF || 'Não informada',
             fim: dados.dataFinalF || 'Sem data final',
-            diasRestantes: calcularDiasRestantes(dados.dataFinalF),
+            rotuloFim: tipoProjeto === 'concurso' ? 'Prova' : 'Fim do ciclo',
+            diasRestantes: calcularDiasRestantes(dados.dataFinalF, tipoProjeto),
             carga: formatarCarga(cargaTotal),
             progresso: limitarPercentual(progressoPlano?.percentualGeral || 0)
         };
@@ -67,14 +76,14 @@
         return sessao.projetoId === projetoId;
     }
 
-    function calcularDiasRestantes(valor) {
+    function calcularDiasRestantes(valor, tipoProjeto = 'concurso') {
         const fim = dataBrasileira(valor);
         if (!fim) return 'Sem prazo';
         const hoje = new Date();
         hoje.setHours(0, 0, 0, 0);
         fim.setHours(0, 0, 0, 0);
         const dias = Math.ceil((fim - hoje) / 86400000);
-        if (dias < 0) return 'Prova realizada';
+        if (dias < 0) return tipoProjeto === 'concurso' ? 'Prova realizada' : 'Ciclo encerrado';
         if (dias === 0) return 'Hoje';
         return `${dias} ${dias === 1 ? 'dia' : 'dias'}`;
     }

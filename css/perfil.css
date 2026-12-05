@@ -448,6 +448,63 @@
 .perfil-card-metricas p { margin: 0; font-size: 0.94rem; color: var(--pixel-ink); }
 .perfil-card-metricas .perfil-pratica-xp { font-size: 1.25rem; margin-bottom: 2px; }
 .perfil-card-sessoes { font-size: 0.84rem !important; color: var(--pixel-ink-muted) !important; }
+.perfil-subfrentes {
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    background: var(--pixel-surface-elevated);
+    border: 2px solid var(--pixel-bronze);
+    color: var(--pixel-ink);
+}
+.perfil-subfrentes-titulo {
+    margin: 0 0 8px;
+    font-family: var(--font-pixel-ui);
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--texto-secundario, var(--pixel-ink-muted));
+}
+.perfil-subfrentes-lista {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+}
+.perfil-subfrente-item {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+}
+.perfil-subfrente-linha {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 10px;
+    font-size: 0.88rem;
+    line-height: 1.3;
+}
+.perfil-subfrente-nome {
+    font-weight: 700;
+    color: var(--pixel-ink);
+    overflow-wrap: anywhere;
+}
+.perfil-subfrente-valor {
+    color: var(--texto-secundario, var(--pixel-ink-muted));
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.perfil-subfrente-trilho {
+    width: 100%;
+    height: 8px;
+    background: var(--pixel-surface-alt);
+    border: 1px solid var(--pixel-border-outer);
+    overflow: hidden;
+}
+.perfil-subfrente-barra {
+    display: block;
+    height: 100%;
+    background: linear-gradient(180deg, var(--pixel-emerald-bright), var(--pixel-emerald));
+}
 .perfil-avanco { margin-top: auto; padding-top: 10px; }
 .perfil-avanco p { margin: 8px 0 0; font-size: 0.92rem; }
 .perfil-page footer { margin-top: 40px; color: var(--tinta-suave); }
@@ -1141,4 +1198,29 @@
 :root[data-tema-pixel="fliperama"] .perfil-conquista-card.is-oculta-desbloqueada {
     border-color: var(--pixel-gold);
     box-shadow: inset 0 0 0 2px var(--pixel-arcade-cyan, #00f5ff), 4px 4px 0 var(--pixel-shadow);
+}
+
+.perfil-conectado #resultados {
+    display: grid;
+    gap: 1rem;
+    color: var(--pixel-ink);
+    background: var(--pixel-surface);
+}
+.perfil-conectado #resultados form:not([hidden]) { display: grid; gap: .5rem; }
+.perfil-conectado #resultados :is(form input, form select, form button, .perfil-vitrine-secao h2, .perfil-vitrine-secao label, .perfil-vitrine-secao li, #perfil-dominio strong, #perfil-dominio p) {
+    background: var(--pixel-card-bg) !important;
+    color: var(--pixel-ink) !important;
+}
+.perfil-conectado #resultados :is(.perfil-vitrine-secao .jornada-kicker, .perfil-vitrine-apoio) {
+    background: var(--pixel-card-bg) !important;
+    color: var(--pixel-ink-muted) !important;
+}
+.perfil-conectado #resultados #perfil-personalizar-btn {
+    background: var(--pixel-card-bg) !important;
+    color: var(--pixel-ink) !important;
+}
+
+.perfil-conectado #status:not(:empty) {
+    color: var(--pixel-ink-muted);
+    background: var(--pixel-card-bg);
 }

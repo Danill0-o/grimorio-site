@@ -57,6 +57,7 @@
             if (!objeto(sessao) || !id(sessao.id) || !id(sessao.projetoMateriaId) || sessoes.has(sessao.id)) erro('identidade de sessão normal inválida ou duplicada');
             sessoes.add(sessao.id); inteiro(sessao.duracaoSegundos, 1);
             if (sessao.dataCredito !== null) data(sessao.dataCredito);
+            if (sessao.creditoDirecionado !== undefined && typeof sessao.creditoDirecionado !== 'boolean') erro('tipo de crédito da sessão inválido');
         }
         for (const dia of fonte.dias) {
             if (!objeto(dia) || data(dia.data) < fonte.inicio || dia.data > fonte.fim || dias.has(dia.data)) erro('data de origem inválida, duplicada ou fora do projeto');
@@ -104,17 +105,23 @@
     function creditos(fonte, dias) {
         const pools = new Map(), resultado = new Map();
         for (const sessao of fonte.sessoesNormais) {
-            if (!fonte.creditoSequencial && sessao.dataCredito === null) continue;
-            const grupo = JSON.stringify([sessao.projetoMateriaId, fonte.creditoSequencial ? null : sessao.dataCredito]);
+            const sequencial = fonte.creditoSequencial && !sessao.creditoDirecionado;
+            if (!sequencial && sessao.dataCredito === null) continue;
+            const grupo = JSON.stringify([sessao.projetoMateriaId, sequencial ? null : sessao.dataCredito]);
             pools.set(grupo, somar(pools.get(grupo) || 0, sessao.duracaoSegundos));
         }
         for (const dia of [...dias].sort((a, b) => a.data.localeCompare(b.data))) {
             for (const item of dia.itens) {
                 if (item.tipo !== 'materia') continue;
-                const grupo = JSON.stringify([item.projetoMateriaId, fonte.creditoSequencial ? null : dia.data]);
-                const saldo = pools.get(grupo) || 0;
-                const credito = Math.min(saldo, item.metaSegundos);
-                pools.set(grupo, saldo - credito); resultado.set(chave(item), credito);
+                const grupoSequencial = JSON.stringify([item.projetoMateriaId, null]);
+                const saldoSequencial = pools.get(grupoSequencial) || 0;
+                const creditoSequencial = Math.min(saldoSequencial, item.metaSegundos);
+                if (creditoSequencial) pools.set(grupoSequencial, saldoSequencial - creditoSequencial);
+                const grupoDia = JSON.stringify([item.projetoMateriaId, dia.data]);
+                const saldoDia = pools.get(grupoDia) || 0;
+                const creditoDia = Math.min(saldoDia, item.metaSegundos - creditoSequencial);
+                if (creditoDia) pools.set(grupoDia, saldoDia - creditoDia);
+                resultado.set(chave(item), creditoDia + creditoSequencial);
             }
         }
         return resultado;
@@ -254,7 +261,7 @@
         let creditoAlvo = null;
         if (item.tipo === 'materia') {
             const comFato = { ...movido.fonte, sessoesNormais: [...movido.fonte.sessoesNormais,
-                { projetoMateriaId: item.projetoMateriaId, duracaoSegundos: segundos, dataCredito: c.dataDestino }] };
+                { projetoMateriaId: item.projetoMateriaId, duracaoSegundos: segundos, dataCredito: c.dataDestino, creditoDirecionado: true }] };
             creditoAlvo = creditos(comFato, movido.dias).get(chave(item));
         }
         return congelar({ base, rascunho, item, segundos, creditoAlvo, modo: c.modo,

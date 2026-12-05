@@ -21,7 +21,8 @@
     }
     function renderizar(mensagem = '') {
         const foco = document.activeElement?.dataset;
-        const projetos = window.ProjetosStore.listar();
+        const invalidos = new Set();
+        const projetos = window.ProjetosStore.listar({ aoEncontrarInvalido: id => invalidos.add(id) });
         const sessoes = window.EstudoStore.listarSessoes();
         for (const [id,valor] of [['projetos-ativos',false],['projetos-arquivados',true]]) {
             const botao = document.getElementById(id);
@@ -38,22 +39,41 @@
             const ehAtivo = !projeto.arquivado && Boolean(ativoId) && projeto.id === ativoId && temPlanoConfirmado;
             const topo = document.createElement('div'); topo.className = 'home-projeto-topo';
             topo.append(titulo);
-            if (ehAtivo) {
-                card.classList.add('is-projeto-ativo');
-                const selo = document.createElement('span');
-                selo.className = 'home-projeto-ativo';
-                selo.textContent = 'Ativo';
-                topo.append(selo);
+            const tipoProjeto = projeto.dados?.tipoProjeto || projeto.rascunho?.tipoProjeto || 'concurso';
+            if (tipoProjeto === 'idioma' || tipoProjeto === 'materia-unica' || ehAtivo) {
+                const selos = document.createElement('div');
+                selos.className = 'home-projeto-selos';
+                if (tipoProjeto === 'idioma' || tipoProjeto === 'materia-unica') {
+                    const modoSelo = document.createElement('span');
+                    modoSelo.className = 'home-projeto-modo';
+                    modoSelo.textContent = tipoProjeto === 'idioma' ? 'Idioma' : 'Matéria única';
+                    selos.append(modoSelo);
+                }
+                if (ehAtivo) {
+                    card.classList.add('is-projeto-ativo');
+                    const selo = document.createElement('span');
+                    selo.className = 'home-projeto-ativo';
+                    selo.textContent = 'Ativo';
+                    selos.append(selo);
+                }
+                topo.append(selos);
             }
             const detalhe = document.createElement('p');
             detalhe.textContent = preparando ? 'Preparação em andamento' : `${projeto.dados.dataInicioF} — ${projeto.dados.dataFinalF}`;
             card.append(topo, detalhe);
             if (!preparando) {
-                const progresso = window.EstudoStore.calcularProgressoPlano({ dados: projeto.dados, materiaDoDia: projeto.plano,
-                    sessoesProjeto: sessoes.filter(s => s.projetoId === projeto.dados.projetoId), distribuicaoMaterias: projeto.distribuicao });
-                const rotulo = document.createElement('p'); rotulo.textContent = `${Math.round(progresso.percentualGeral)}% do estudo planejado concluído`;
-                const barra = document.createElement('progress'); barra.max = 100; barra.value = progresso.percentualGeral;
-                barra.setAttribute('aria-label', `Progresso de ${titulo.textContent}`); card.append(rotulo, barra);
+                try {
+                    const progresso = window.EstudoStore.calcularProgressoPlano({ dados: projeto.dados, materiaDoDia: projeto.plano,
+                        sessoesProjeto: sessoes.filter(s => s.projetoId === projeto.dados.projetoId), distribuicaoMaterias: projeto.distribuicao });
+                    const rotulo = document.createElement('p'); rotulo.textContent = `${Math.round(progresso.percentualGeral)}% do estudo planejado concluído`;
+                    const barra = document.createElement('progress'); barra.max = 100; barra.value = progresso.percentualGeral;
+                    barra.setAttribute('aria-label', `Progresso de ${titulo.textContent}`); card.append(rotulo, barra);
+                } catch (erro) {
+                    const aviso = document.createElement('p');
+                    aviso.textContent = 'Não foi possível calcular o progresso deste projeto.';
+                    card.append(aviso);
+                    console.error(erro);
+                }
             }
             const acoes = document.createElement('div'); acoes.className = 'home-acoes';
             function botao(acao, texto, callback) {
@@ -89,7 +109,9 @@
             }).className='acao-perigosa';
             card.append(acoes); return card;
         }));
-        status.textContent = mensagem || (visiveis.length ? '' : arquivados ? 'Nenhum projeto arquivado.' : 'Nenhum projeto ativo. Crie um novo ou restaure um arquivado.');
+        const aviso = invalidos.size ? 'Alguns projetos não puderam ser carregados. Os dados foram preservados. Consulte as cópias de segurança abaixo.' : '';
+        status.textContent = [mensagem, aviso || (!mensagem && !visiveis.length && (arquivados
+            ? 'Nenhum projeto arquivado.' : 'Nenhum projeto ativo. Crie um novo ou restaure um arquivado.'))].filter(Boolean).join(' ');
         if (!dialog.open && foco?.projeto) devolverFoco(foco.projeto,foco.acao);
     }
     confirmacao.addEventListener('input',()=>{ confirmar.disabled=ocupado || confirmacao.value.trim()!=='EXCLUIR'; });
@@ -103,7 +125,7 @@
     confirmar.addEventListener('click',()=>executar(async()=>{
         if (!exclusao || confirmacao.value.trim()!=='EXCLUIR') return;
         confirmar.disabled=true;
-        const alvo=window.ProjetosStore.listar().find(p=>p.id===exclusao.id);
+        const alvo=window.ProjetosStore.listar({ aoEncontrarInvalido() {} }).find(p=>p.id===exclusao.id);
         if (!alvo || nome(alvo)!==exclusao.nome) throw new Error('O projeto mudou em outra aba. Cancele e confira a lista antes de excluir.');
         await window.ProjetosStore.excluir(exclusao.id);
         dialog.close(); renderizar('Projeto excluído. Histórico de estudo preservado.');

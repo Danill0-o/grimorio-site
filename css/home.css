@@ -92,6 +92,27 @@ main > nav[aria-label="Navegação principal"] a {
     gap: 8px 12px;
 }
 
+.home-projeto-selos {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.home-projeto-modo {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    background: var(--pixel-surface-alt);
+    color: var(--texto-comum);
+    border: 2px solid var(--pixel-bronze);
+    font-family: var(--font-pixel-ui);
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    line-height: 1.2;
+}
+
 .home-projeto-ativo {
     display: inline-flex;
     align-items: center;

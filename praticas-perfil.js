@@ -11,6 +11,11 @@
         parecer: { sigla: 'PAR', rotulo: 'Parecer' },
         simulado: { sigla: 'SIM', rotulo: 'Simulado' },
         taf: { sigla: 'TAF', rotulo: 'TAF' },
+        conversacao: { sigla: 'CON', rotulo: 'Conversação / Tutoria' },
+        'imersao-guiada': { sigla: 'IME', rotulo: 'Imersão guiada' },
+        vocabulario: { sigla: 'VOC', rotulo: 'Vocabulário / Flashcards' },
+        'projeto-pratico': { sigla: 'PRJ', rotulo: 'Projeto prático' },
+        exercicios: { sigla: 'EXE', rotulo: 'Lista de exercícios' },
         outra: { sigla: 'PRT', rotulo: 'Atividade prática' }
     });
     function elemento(tag, texto, classe = '') {

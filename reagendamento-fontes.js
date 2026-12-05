@@ -2,7 +2,7 @@
 (function () {
     'use strict';
     const semana = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sab'];
-    const tiposPratica = ['redacao', 'discursiva', 'estudo-caso', 'peca', 'sentenca', 'parecer', 'simulado', 'taf', 'outra'];
+    const tiposPratica = ['redacao', 'discursiva', 'estudo-caso', 'peca', 'sentenca', 'parecer', 'simulado', 'taf', 'conversacao', 'imersao-guiada', 'vocabulario', 'projeto-pratico', 'exercicios', 'outra'];
     const falhar = texto => { throw new Error(`Reagendamento: ${texto}`); };
     const objeto = valor => valor !== null && typeof valor === 'object' && !Array.isArray(valor);
     function id(valor, campo) {
@@ -178,7 +178,7 @@
             if (data >= inicio && data <= fim) obterDia(data).contexto.revisoes.push(clonar(r));
         }
         const teoria = [...itens.values()].filter(i => i.tipo === 'materia');
-        function protegerNormal(fato, motivo, herdada = false, origemAtual = false) {
+        function protegerNormal(fato, motivo, herdada = false) {
             const m = id(fato.projetoMateriaId, 'projetoMateriaId da sessão');
             if (fato.blocoId != null) {
                 id(fato.blocoId, 'blocoId da sessão');
@@ -193,7 +193,7 @@
             if (herdada) return;
             const data = fato.diaJornada != null ? mapa.porDia[fato.diaJornada] : fato.inicio ? dataFato(fato) : null;
             const candidatos = dias.get(data)?.itens.filter(i => i.tipo === 'materia' && i.projetoMateriaId === m) || [];
-            if ((!creditoSequencial || origemAtual) && candidatos.length) candidatos.forEach(i => bloquear(i, motivo));
+            if (candidatos.length) candidatos.forEach(i => bloquear(i, motivo));
             else teoria.filter(i => i.projetoMateriaId === m).forEach(i => bloquear(i, 'origem-ambigua'));
         }
         const sessoesNormais = [], idsSessoes = new Set();
@@ -213,7 +213,9 @@
             if (s.diaJornada != null && !folga && !/^dia[1-9]\d*$/.test(s.diaJornada)) falhar('dia da sessão inválido');
             const dataCredito = s.diaJornada != null ? folga || mapa.porDia[s.diaJornada] || null
                 : mapa.porData[dataReal] ? dataReal : null;
-            sessoesNormais.push({ id: s.id, projetoMateriaId: s.projetoMateriaId, duracaoSegundos: s.duracaoSegundos, dataCredito });
+            const creditoDirecionado = creditoSequencial && !herdadas.has(s.id);
+            sessoesNormais.push({ id: s.id, projetoMateriaId: s.projetoMateriaId, duracaoSegundos: s.duracaoSegundos,
+                dataCredito, ...(creditoDirecionado ? { creditoDirecionado: true } : {}) });
             protegerNormal(s, 'execucao', creditoSequencial && herdadas.has(s.id));
         }
         if (praticas !== null) {
@@ -288,7 +290,7 @@
                 if (raw && projetada && (raw.projetoId !== projetada.projetoId || raw.atividadeId !== projetada.atividadeId
                     || raw.dataPrevista !== projetada.dataPrevista
                     || raw.duracaoPlanejadaSegundos !== projetada.duracaoPlanejadaSegundos)) falhar('snapshot do checkpoint divergente');
-            } else if (contexto.tipo !== 'revisao' && !contexto.blocoExtraId) protegerNormal(contexto, 'checkpoint', false, true);
+            } else if (contexto.tipo !== 'revisao' && !contexto.blocoExtraId) protegerNormal(contexto, 'checkpoint');
         }
         for (const dia of dias.values()) inteiro(dia.contexto.realizadoSegundos, 'tempo realizado total');
         return clonar({ projetoId, planoVersaoId, inicio, fim, diasSemana, capacidadeDiaSegundos, creditoSequencial,

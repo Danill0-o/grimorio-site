@@ -230,7 +230,7 @@
             : !semana.has(nomes[data.getDay()]) ? 'Hoje não há estudo programado. Referência: último dia previsto.' : '';
         return { indice, aviso };
     }
-    window.CalendarioJornada = { calcular, mapear, projetarRevisoes, somarDias, diferencaDias, dataLocal, projetarAcesso,
+    window.CalendarioJornada = { calcular, mapear, proximoDia, projetarRevisoes, somarDias, diferencaDias, dataLocal, projetarAcesso,
         chavePeriodo, periodoDaChave, grupoRevisao, chavePeriodoDoGrupo, alvoPeriodoRevisao,
         criarPolitica, politicaRevisoesValida, politicaProjeto, projetarPeriodosRevisao,
         validarPoliticaRevisoes, catalogoRevisoes };

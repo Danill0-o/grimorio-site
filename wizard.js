@@ -14,6 +14,255 @@
     let revisoes;
     let inicioWizardMs = Date.now();
     let incluirPraticasLegado = true;
+    let tipoProjeto = 'concurso';
+    let materiaPrincipalGlobalId = null;
+    let focoCiclo = 'equilibrado';
+    let cicloNumero = 1;
+    let nomeSugeridoAutomatico = '';
+    const PESOS_FOCO_IDIOMA = {
+        equilibrado: { escuta: 2, leitura: 2, fala: 2, escrita: 2 },
+        imersao: { escuta: 3, leitura: 3, fala: 1, escrita: 1 },
+        conversacao: { escuta: 3, leitura: 1, fala: 3, escrita: 1 }
+    };
+    const ROTULOS_FOCO_IDIOMA = {
+        equilibrado: 'Equilibrado',
+        imersao: 'Imersão',
+        conversacao: 'Conversação'
+    };
+    const DICAS_AFINIDADE = {
+        0.5: 'Preciso reforçar — recebe mais sessões',
+        1: 'Ritmo equilibrado',
+        1.5: 'Já tenho facilidade — recebe menos sessões'
+    };
+    const habilidadesIdioma = {
+        escuta: { ativa: true, afinidade: 1 },
+        leitura: { ativa: true, afinidade: 1 },
+        fala: { ativa: true, afinidade: 1 },
+        escrita: { ativa: true, afinidade: 1 }
+    };
+    const subfrentesIdioma = () => window.ProjetosModo?.SUBFRENTES_IDIOMA || [
+        { id: 'escuta', nome: 'Escuta' },
+        { id: 'leitura', nome: 'Leitura' },
+        { id: 'fala', nome: 'Fala' },
+        { id: 'escrita', nome: 'Escrita' }
+    ];
+    const pisoSessaoMinutos = () => window.ProjetosModo ? window.ProjetosModo.pisoSessaoMinutosProjeto({ tipoProjeto }) : (tipoProjeto === 'concurso' ? 45 : 30);
+
+    function resolverGlobalAtivaPorNome(nome) {
+        if (!nome || !window.MateriasStore?.listarMateriasGlobais) return null;
+        const norm = window.MateriasStore.normalizarNome(nome);
+        return window.MateriasStore.listarMateriasGlobais().find(g => g.nomeNormalizado === norm) || null;
+    }
+
+    function sugerirNomeProjetoSeAutomatico(nomeBase) {
+        const campoNome = el('nome_exame');
+        if (!campoNome || tipoProjeto === 'concurso') return;
+        const limpo = String(nomeBase || '').trim();
+        const atual = campoNome.value.trim();
+        if (!limpo) {
+            if (atual === nomeSugeridoAutomatico) {
+                campoNome.value = '';
+                nomeSugeridoAutomatico = '';
+            }
+            return;
+        }
+        const sugestao = `${limpo} — Ciclo ${cicloNumero || 1}`;
+        if (!atual || atual === nomeSugeridoAutomatico) {
+            campoNome.value = sugestao;
+            nomeSugeridoAutomatico = sugestao;
+        }
+    }
+
+    function calcularPreviasIdioma() {
+        const ativas = subfrentesIdioma().filter(s => habilidadesIdioma[s.id]?.ativa);
+        const pesos = new Map();
+        let soma = 0;
+        for (const sub of ativas) {
+            const pesoBase = PESOS_FOCO_IDIOMA[focoCiclo]?.[sub.id] ?? 2;
+            const af = Number(habilidadesIdioma[sub.id]?.afinidade) || 1;
+            const n = 10;
+            const pesoEfetivo = af === 0.5 ? Math.ceil(n * pesoBase + n * 0.5)
+                : af === 1.5 ? Math.ceil(n * pesoBase - n / 2)
+                : Math.ceil(n * pesoBase);
+            pesos.set(sub.id, pesoEfetivo);
+            soma += pesoEfetivo;
+        }
+        let minutosCiclo = 0;
+        const ini = el('dataInicio')?.value;
+        const fim = el('dataFinal')?.value;
+        const minDia = converterHorasParaMinutos(el('horas-por-dia')?.value || '');
+        const diasSel = selecionados();
+        if (ini && fim && ini <= fim && minDia > 0 && diasSel.length) {
+            const qtdDias = quantosDiasTem(new Date(ini + 'T12:00:00'), new Date(fim + 'T12:00:00'), diasSel);
+            minutosCiclo = qtdDias * minDia;
+        }
+        return { pesos, soma, minutosCiclo };
+    }
+
+    function renderizarHabilidadesIdioma() {
+        const container = el('wizard-idioma-habilidades');
+        if (!container) return;
+        const { pesos, soma, minutosCiclo } = calcularPreviasIdioma();
+        container.replaceChildren(...subfrentesIdioma().map(sub => {
+            const estado = habilidadesIdioma[sub.id];
+            const card = document.createElement('div');
+            card.className = 'wizard-habilidade-card' + (estado.ativa ? '' : ' inativa');
+
+            const topo = document.createElement('div');
+            topo.className = 'wizard-habilidade-topo';
+
+            const labelToggle = document.createElement('label');
+            labelToggle.className = 'wizard-habilidade-toggle';
+            const check = document.createElement('input');
+            check.type = 'checkbox';
+            check.checked = Boolean(estado.ativa);
+            check.dataset.habilidadeToggle = sub.id;
+            const nomeSpan = document.createElement('span');
+            nomeSpan.textContent = sub.nome;
+            labelToggle.append(check, nomeSpan);
+
+            const previa = document.createElement('span');
+            previa.className = 'wizard-habilidade-previa';
+            if (estado.ativa && soma > 0) {
+                const pct = ((pesos.get(sub.id) || 0) * 100 / soma).toFixed(1).replace('.', ',');
+                const horasPrev = minutosCiclo > 0 ? Math.round((minutosCiclo * (pesos.get(sub.id) || 0) / soma) / 60) : 0;
+                previa.textContent = minutosCiclo > 0 ? `Previsto: ~${pct}% (~${horasPrev}h no ciclo)` : `Previsto: ~${pct}%`;
+            } else {
+                previa.textContent = 'Desativada neste ciclo';
+            }
+            topo.append(labelToggle, previa);
+
+            const blocoAf = document.createElement('div');
+            blocoAf.className = 'wizard-habilidade-afinidade';
+            const idSlider = `habilidade-afinidade-${sub.id}`;
+            const labelAf = document.createElement('label');
+            labelAf.htmlFor = idSlider;
+            labelAf.textContent = 'Afinidade';
+            const slider = document.createElement('input');
+            slider.type = 'range';
+            slider.className = 'form-range';
+            slider.id = idSlider;
+            slider.min = '0.5';
+            slider.max = '1.5';
+            slider.step = '0.5';
+            slider.value = String(estado.afinidade);
+            slider.disabled = !estado.ativa;
+            slider.dataset.habilidadeAfinidade = sub.id;
+
+            const escala = document.createElement('span');
+            escala.className = 'affinity-labels';
+            for (const t of ['Baixa', 'Média', 'Alta']) {
+                const s = document.createElement('span');
+                s.textContent = t;
+                escala.append(s);
+            }
+            const dica = document.createElement('p');
+            dica.className = 'wizard-habilidade-dica';
+            dica.textContent = DICAS_AFINIDADE[estado.afinidade] || DICAS_AFINIDADE[1];
+
+            blocoAf.append(labelAf, slider, escala, dica);
+            card.append(topo, blocoAf);
+            return card;
+        }));
+    }
+
+    function renderizarResumoMateriaUnica() {
+        const alvo = el('wizard-materia-unica-resumo');
+        if (!alvo) return;
+        const nome = el('wizard-materia-principal')?.value.trim() || 'Matéria principal';
+        const { minutosCiclo } = calcularPreviasIdioma();
+        const titulo = document.createElement('h3');
+        titulo.textContent = nome;
+        const desc = document.createElement('p');
+        desc.textContent = minutosCiclo > 0
+            ? `100% da carga teórica do ciclo (~${Math.round(minutosCiclo / 60)}h previstas no período).`
+            : '100% da carga teórica do ciclo dedicada a esta matéria.';
+        alvo.replaceChildren(titulo, desc);
+    }
+
+    function atualizarCatalogoPrincipal() {
+        const grupo = el('wizard-principal-catalogo-grupo');
+        const select = el('wizard-principal-catalogo');
+        if (!grupo || !select) return;
+        const globais = window.MateriasStore?.listarMateriasGlobais?.() || [];
+        grupo.hidden = globais.length === 0;
+        select.replaceChildren(new Option('Digitar nova matéria', ''));
+        for (const g of globais) {
+            select.append(new Option(g.nomeCanonico, g.materiaGlobalId));
+        }
+        if (materiaPrincipalGlobalId && globais.some(g => g.materiaGlobalId === materiaPrincipalGlobalId)) {
+            select.value = materiaPrincipalGlobalId;
+        } else {
+            select.value = '';
+        }
+    }
+
+    function atualizarChipsIdiomaECiclo() {
+        const nomeAtual = window.MateriasStore?.normalizarNome?.(el('wizard-materia-principal')?.value || '') || '';
+        document.querySelectorAll('[data-idioma-sugestao]').forEach(btn => {
+            const ativo = Boolean(nomeAtual) && window.MateriasStore?.normalizarNome?.(btn.dataset.idiomaSugestao) === nomeAtual;
+            btn.setAttribute('aria-pressed', String(ativo));
+        });
+        const ini = el('dataInicio')?.value;
+        const fim = el('dataFinal')?.value;
+        document.querySelectorAll('[data-ciclo-dias]').forEach(btn => {
+            const diasCiclo = Number(btn.dataset.cicloDias);
+            const esperado = ini && window.CalendarioJornada?.somarDias
+                ? window.CalendarioJornada.somarDias(ini, diasCiclo - 1)
+                : '';
+            btn.setAttribute('aria-pressed', String(Boolean(ini && fim && fim === esperado)));
+        });
+    }
+
+    function aplicarModoUI() {
+        const naoConcurso = tipoProjeto !== 'concurso';
+        const editando = Boolean(origemReplanejamento);
+        document.querySelectorAll('input[name="wizard-tipo-projeto"]').forEach(r => {
+            r.checked = r.value === tipoProjeto;
+            r.disabled = editando;
+        });
+        document.querySelectorAll('input[name="wizard-foco-ciclo"]').forEach(r => {
+            r.checked = r.value === focoCiclo;
+        });
+        if (el('wizard-modo-edicao-aviso')) el('wizard-modo-edicao-aviso').hidden = !editando;
+        if (el('wizard-principal-grupo')) el('wizard-principal-grupo').hidden = !naoConcurso;
+        if (el('wizard-idiomas-chips')) el('wizard-idiomas-chips').hidden = tipoProjeto !== 'idioma';
+        if (el('wizard-ciclo-duracao')) el('wizard-ciclo-duracao').hidden = !naoConcurso;
+        if (el('wizard-principal-rotulo')) el('wizard-principal-rotulo').textContent = tipoProjeto === 'idioma' ? 'Idioma' : 'Matéria';
+        if (el('wizard-materia-principal')) {
+            el('wizard-materia-principal').placeholder = tipoProjeto === 'idioma' ? 'Ex.: Inglês' : 'Ex.: Python ou Violão';
+            el('wizard-materia-principal').disabled = editando;
+        }
+        if (el('wizard-principal-catalogo')) el('wizard-principal-catalogo').disabled = editando;
+        document.querySelectorAll('[data-idioma-sugestao]').forEach(b => { b.disabled = editando; });
+        if (el('nome_exame')) {
+            el('nome_exame').placeholder = tipoProjeto === 'idioma' ? 'Ex.: Inglês — Ciclo 1'
+                : tipoProjeto === 'materia-unica' ? 'Ex.: Python — Ciclo 1'
+                : 'Ex.: ENEM ou Receita Federal';
+        }
+        if (el('dataFinal-rotulo')) el('dataFinal-rotulo').textContent = naoConcurso ? 'Fim do ciclo' : 'Data da prova';
+        if (el('wizard-projeto-subtitulo')) {
+            el('wizard-projeto-subtitulo').textContent = naoConcurso
+                ? 'Escolha a matéria e defina o período do ciclo.'
+                : 'Dê um nome ao plano e defina o período de preparação.';
+        }
+        if (el('wizard-materias-subtitulo')) {
+            el('wizard-materias-subtitulo').textContent = tipoProjeto === 'idioma'
+                ? 'Ajuste o foco do ciclo e a afinidade em cada habilidade.'
+                : tipoProjeto === 'materia-unica'
+                ? 'Confira o resumo da sua matéria principal e as práticas.'
+                : 'Adicione as matérias do edital ou escolha entre as que você já cadastrou.';
+        }
+        if (el('wizard-materias-concurso')) el('wizard-materias-concurso').hidden = naoConcurso;
+        if (el('wizard-idioma-painel')) el('wizard-idioma-painel').hidden = tipoProjeto !== 'idioma';
+        if (el('wizard-materia-unica-painel')) el('wizard-materia-unica-painel').hidden = tipoProjeto !== 'materia-unica';
+        atualizarCatalogoPrincipal();
+        atualizarBlocos();
+        renderizarHabilidadesIdioma();
+        renderizarResumoMateriaUnica();
+        atualizarChipsIdiomaECiclo();
+        window.dispatchEvent(new CustomEvent('wizard:modo-alterado', { detail: { tipoProjeto } }));
+    }
 
     function hojeLocalIso() {
         const d = new Date();
@@ -39,7 +288,8 @@
             return;
         }
         seletor.disabled = false;
-        const maximo = Math.min(4, Math.max(1, Math.floor(minutos / 45)));
+        const piso = pisoSessaoMinutos();
+        const maximo = Math.min(4, Math.max(1, Math.floor(minutos / piso)));
         const valor = Math.min(maximo, Math.max(1, blocosEscolhidos || Math.min(2, maximo)));
         seletor.replaceChildren(...Array.from({length:maximo}, (_,i) => {
             const opcao = document.createElement('option');
@@ -103,7 +353,15 @@
         valores['blocos-por-dia'] = blocosEscolhidos === null ? '' : String(blocosEscolhidos);
         (window.ProjetoStorage || localStorage).setItem(CHAVE, JSON.stringify({
             etapa, valores, dias: selecionados(), origemReplanejamento, snapshotEdicao, cargaDiaria: escolhasDeCarga(),
-            iniciadoEmMs: inicioWizardMs, ...revisoes.rascunho()
+            iniciadoEmMs: inicioWizardMs,
+            tipoProjeto,
+            materiaPrincipalGlobalId,
+            materiaPrincipal: el('wizard-materia-principal')?.value || '',
+            focoCiclo,
+            cicloNumero,
+            nomeSugeridoAutomatico,
+            habilidadesIdioma,
+            ...revisoes.rascunho()
         }));
     }
     function erro(texto, campo) {
@@ -114,24 +372,47 @@
     function validar(numero, exibir = true) {
         const falhar = (texto, campo) => exibir ? erro(texto, campo) : false;
         if (numero === 0) {
+            if (tipoProjeto !== 'concurso') {
+                const nomePrincipal = el('wizard-materia-principal')?.value.trim() || '';
+                if (!nomePrincipal || nomePrincipal.length > 60) {
+                    return falhar(tipoProjeto === 'idioma' ? 'Informe o idioma entre 1 e 60 caracteres.' : 'Informe a matéria entre 1 e 60 caracteres.', el('wizard-materia-principal'));
+                }
+            }
             if (!el('nome_exame').value.trim()) return falhar('Informe o nome do projeto.', el('nome_exame'));
             for (const id of ['dataInicio', 'dataFinal']) {
                 if (!el(id).value || !el(id).checkValidity()) return falhar('Informe as duas datas válidas.', el(id));
             }
-            if (el('dataFinal').value < el('dataInicio').value) return falhar('A data da prova não pode ser anterior à data de início.', el('dataFinal'));
+            if (el('dataFinal').value < el('dataInicio').value) {
+                return falhar(tipoProjeto === 'concurso'
+                    ? 'A data da prova não pode ser anterior à data de início.'
+                    : 'O fim do ciclo não pode ser anterior à data de início.', el('dataFinal'));
+            }
         }
         if (numero === 1) {
             if (!selecionados().length) return falhar('Selecione pelo menos um dia da semana.', el('btn-Dom'));
             if (!el('horas-por-dia').checkValidity() || !(converterHorasParaMinutos(el('horas-por-dia').value) > 0)) return falhar('Informe um tempo diário maior que zero.', el('horas-por-dia'));
             const blocos = Number(el('blocos-por-dia').value);
-            if (!Number.isInteger(blocos) || blocos < 1 || blocos > Math.min(4, Math.max(1, Math.floor(converterHorasParaMinutos(el('horas-por-dia').value) / 45)))) return falhar('Escolha quantas sessões você quer fazer por dia.', el('blocos-por-dia'));
-            if (!quantosDiasTem(new Date(el('dataInicio').value + 'T12:00:00'), new Date(el('dataFinal').value + 'T12:00:00'), selecionados())) return falhar('Escolha pelo menos um dia de estudo entre o início do plano e a prova.', el('btn-Dom'));
+            const piso = pisoSessaoMinutos();
+            if (!Number.isInteger(blocos) || blocos < 1 || blocos > Math.min(4, Math.max(1, Math.floor(converterHorasParaMinutos(el('horas-por-dia').value) / piso)))) return falhar('Escolha quantas sessões você quer fazer por dia.', el('blocos-por-dia'));
+            if (!quantosDiasTem(new Date(el('dataInicio').value + 'T12:00:00'), new Date(el('dataFinal').value + 'T12:00:00'), selecionados())) {
+                return falhar(tipoProjeto === 'concurso'
+                    ? 'Escolha pelo menos um dia de estudo entre o início do plano e a prova.'
+                    : 'Escolha pelo menos um dia de estudo dentro do ciclo.', el('btn-Dom'));
+            }
             const problema = revisoes.problema();
             if (problema) return falhar(problema, revisoes.campoInvalido());
         }
         if (numero === 2) {
-            if (!el('table-body').children.length) return falhar('Adicione pelo menos uma matéria.', el('materia'));
-            if (!(Number(el('totalQuestoes').value) > 0)) return falhar('Informe ao menos uma questão para distribuir os pesos.', el('Nquestoes'));
+            if (tipoProjeto === 'concurso') {
+                if (!el('table-body').children.length) return falhar('Adicione pelo menos uma matéria.', el('materia'));
+                if (!(Number(el('totalQuestoes').value) > 0)) return falhar('Informe ao menos uma questão para distribuir os pesos.', el('Nquestoes'));
+            } else if (tipoProjeto === 'idioma') {
+                const ativas = subfrentesIdioma().filter(s => habilidadesIdioma[s.id]?.ativa);
+                if (!ativas.length) return falhar('Mantenha pelo menos uma habilidade selecionada.', el('wizard-idioma-habilidades').querySelector('input'));
+            } else {
+                const nomePrincipal = el('wizard-materia-principal')?.value.trim() || '';
+                if (!nomePrincipal) return falhar('Informe a matéria do projeto na Etapa 1.', el('wizard-materia-principal'));
+            }
         }
         return true;
     }
@@ -142,6 +423,19 @@
             nomeExame: el('nome_exame').value.trim(),
             dataInicioF: formatarData(inicio), dataFinalF: formatarData(fim)
         });
+        if (tipoProjeto !== 'concurso') {
+            dados.tipoProjeto = tipoProjeto;
+            dados.cicloNumero = Number.isSafeInteger(cicloNumero) && cicloNumero >= 1 ? cicloNumero : 1;
+            if (materiaPrincipalGlobalId) dados.materiaPrincipalGlobalId = materiaPrincipalGlobalId;
+            else delete dados.materiaPrincipalGlobalId;
+            if (tipoProjeto === 'idioma') dados.focoCiclo = focoCiclo;
+            else delete dados.focoCiclo;
+        } else {
+            delete dados.tipoProjeto;
+            delete dados.focoCiclo;
+            delete dados.cicloNumero;
+            delete dados.materiaPrincipalGlobalId;
+        }
         if (comRotina) {
             const minutos = converterHorasParaMinutos(el('horas-por-dia').value);
             const quantidade = Number(el('blocos-por-dia').value);
@@ -208,18 +502,102 @@
         });
         return { carga, projecao, missoes, politica };
     }
+    async function salvarMateriasModoAtual() {
+        if (tipoProjeto === 'concurso') return salvarObjetos();
+        const projetoId = window.ProjetosStore?.idAtual?.() || lerObjetoArmazenado('dadosExame')?.projetoId;
+        const nomePrincipal = el('wizard-materia-principal')?.value.trim() || '';
+        if (!projetoId || !nomePrincipal) throw new Error('Informe a matéria principal do projeto.');
+        window.cadastroSalvando = (window.cadastroSalvando || 0) + 1;
+        try {
+            let global = null;
+            if (materiaPrincipalGlobalId) {
+                try {
+                    const candidata = window.MateriasStore.resolverMateriaGlobal(materiaPrincipalGlobalId);
+                    if (candidata.status === 'ativa' && candidata.nomeNormalizado === window.MateriasStore.normalizarNome(nomePrincipal)) {
+                        global = candidata;
+                    }
+                } catch (_) {}
+            }
+            if (!global) global = resolverGlobalAtivaPorNome(nomePrincipal);
+            if (!global) global = await window.MateriasStore.criarMateriaGlobal({ nomeCanonico: nomePrincipal });
+            materiaPrincipalGlobalId = global.materiaGlobalId;
+            const existentes = window.MateriasStore.listarProjetosMaterias(projetoId);
+            const obterIdParticipacao = subId => {
+                const encontrada = existentes.find(p => {
+                    try {
+                        return window.MateriasStore.resolverMateriaGlobal(p.materiaGlobalId).materiaGlobalId === global.materiaGlobalId
+                            && (p.subfrenteId ?? null) === (subId ?? null);
+                    } catch (_) { return false; }
+                });
+                return encontrada?.projetoMateriaId || `projeto-materia-${crypto.randomUUID()}`;
+            };
+            const entradas = tipoProjeto === 'idioma'
+                ? subfrentesIdioma()
+                    .filter(s => habilidadesIdioma[s.id]?.ativa)
+                    .map(s => ({
+                        Materia: s.nome,
+                        projetoMateriaId: obterIdParticipacao(s.id),
+                        materiaGlobalId: global.materiaGlobalId,
+                        subfrenteId: s.id,
+                        Nquestoes: 10,
+                        peso: PESOS_FOCO_IDIOMA[focoCiclo]?.[s.id] ?? 2,
+                        afinidade: Number(habilidadesIdioma[s.id]?.afinidade) || 1
+                    }))
+                : [{
+                    Materia: global.nomeCanonico,
+                    projetoMateriaId: obterIdParticipacao(null),
+                    materiaGlobalId: global.materiaGlobalId,
+                    Nquestoes: 10,
+                    peso: 2,
+                    afinidade: 1
+                }];
+            const salvas = await window.MateriasStore.salvarCadastro(projetoId, entradas);
+            const storage = window.ProjetoStorage || localStorage;
+            storage.setItem('objetosSalvos', JSON.stringify(salvas));
+            const totalQ = salvas.reduce((s, o) => s + (Number(o.Nquestoes) || 0), 0);
+            storage.setItem('totalQuestoes', JSON.stringify(totalQ));
+            const dadosAtuais = lerObjetoArmazenado('dadosExame');
+            if (dadosAtuais) {
+                dadosAtuais.materiaPrincipalGlobalId = materiaPrincipalGlobalId;
+                storage.setItem('dadosExame', JSON.stringify(dadosAtuais));
+            }
+            normalizaQuestoes(salvas);
+            sortMaterias();
+            atualizarAtalhoPlanejamento?.();
+            atualizarCatalogoPrincipal();
+            return salvas;
+        } finally { window.cadastroSalvando--; }
+    }
     function resumo() {
-        const pares = [
-            ['Projeto', el('nome_exame').value.trim()],
-            ['Período', `${formatarData(new Date(el('dataInicio').value + 'T12:00:00'))} — ${formatarData(new Date(el('dataFinal').value + 'T12:00:00'))}`],
-            ['Dias escolhidos', selecionados().map(d => d === 'Sab' ? 'Sáb' : d).join(', ')],
-            ['Tempo de estudo por dia', el('horas-por-dia').value],
-            ['Sessões por dia', el('blocos-por-dia').value],
-            ['Duração padrão por sessão', `${(converterHorasParaMinutos(el('horas-por-dia').value) / Number(el('blocos-por-dia').value)).toLocaleString('pt-BR', {maximumFractionDigits:2})} min`],
-            ['Revisões', revisoes.resumo()],
-            ['Matérias cadastradas', el('table-body').children.length],
-            ['Total de questões', el('totalQuestoes').value]
-        ];
+        const naoConcurso = tipoProjeto !== 'concurso';
+        const nomePrincipal = el('wizard-materia-principal')?.value.trim() || '';
+        const pares = naoConcurso
+            ? [
+                ['Modo', tipoProjeto === 'idioma' ? 'Idioma' : 'Matéria única'],
+                ['Projeto', el('nome_exame').value.trim()],
+                [tipoProjeto === 'idioma' ? 'Idioma' : 'Matéria', nomePrincipal],
+                ['Ciclo', `${formatarData(new Date(el('dataInicio').value + 'T12:00:00'))} — ${formatarData(new Date(el('dataFinal').value + 'T12:00:00'))}`],
+                ['Dias escolhidos', selecionados().map(d => d === 'Sab' ? 'Sáb' : d).join(', ')],
+                ['Tempo de estudo por dia', el('horas-por-dia').value],
+                ['Sessões por dia', el('blocos-por-dia').value],
+                ['Duração padrão por sessão', `${(converterHorasParaMinutos(el('horas-por-dia').value) / Number(el('blocos-por-dia').value)).toLocaleString('pt-BR', {maximumFractionDigits:2})} min`],
+                ['Revisões', revisoes.resumo()],
+                ...(tipoProjeto === 'idioma' ? [
+                    ['Foco do ciclo', ROTULOS_FOCO_IDIOMA[focoCiclo] || 'Equilibrado'],
+                    ['Habilidades ativas', subfrentesIdioma().filter(s => habilidadesIdioma[s.id]?.ativa).map(s => s.nome).join(', ')]
+                ] : [])
+            ]
+            : [
+                ['Projeto', el('nome_exame').value.trim()],
+                ['Período', `${formatarData(new Date(el('dataInicio').value + 'T12:00:00'))} — ${formatarData(new Date(el('dataFinal').value + 'T12:00:00'))}`],
+                ['Dias escolhidos', selecionados().map(d => d === 'Sab' ? 'Sáb' : d).join(', ')],
+                ['Tempo de estudo por dia', el('horas-por-dia').value],
+                ['Sessões por dia', el('blocos-por-dia').value],
+                ['Duração padrão por sessão', `${(converterHorasParaMinutos(el('horas-por-dia').value) / Number(el('blocos-por-dia').value)).toLocaleString('pt-BR', {maximumFractionDigits:2})} min`],
+                ['Revisões', revisoes.resumo()],
+                ['Matérias cadastradas', el('table-body').children.length],
+                ['Total de questões', el('totalQuestoes').value]
+            ];
         el('wizard-resumo').replaceChildren(...pares.map(([rotulo, valor]) => {
             const linha = document.createElement('div');
             const dt = document.createElement('dt'); const dd = document.createElement('dd');
@@ -268,7 +646,9 @@
                 const resumoDias = [...grupos].map(([quantidade, dias]) =>
                     `${dias} ${dias === 1 ? 'dia' : 'dias'} com ${quantidade} sessões de cerca de ${(minutos / quantidade).toLocaleString('pt-BR', {maximumFractionDigits:2})} min`
                 ).join(' e ');
-                aviso.textContent = `Para encaixar todas as matérias até a prova, o plano usa sessões mais curtas em alguns dias. O tempo total de estudo por dia continua igual. Você terá ${resumoDias}.`;
+                aviso.textContent = naoConcurso
+                    ? `Para encaixar todas as frentes neste ciclo, o plano usa sessões mais curtas em alguns dias. O tempo total de estudo por dia continua igual. Você terá ${resumoDias}.`
+                    : `Para encaixar todas as matérias até a prova, o plano usa sessões mais curtas em alguns dias. O tempo total de estudo por dia continua igual. Você terá ${resumoDias}.`;
                 el('wizard-resumo').append(aviso);
             } else if (plano?.semBlocosTeoricos) {
                 const aviso = document.createElement('p');
@@ -276,7 +656,9 @@
                 el('wizard-resumo').append(aviso);
             } else if (plano?.capacidadeInsuficiente) {
                 const aviso = document.createElement('p');
-                aviso.textContent = `Depois de reservar tempo para os treinos, o plano prioriza as matérias de maior peso na prova. Algumas matérias ficarão fora do cronograma.`;
+                aviso.textContent = naoConcurso
+                    ? `Depois de reservar tempo para os treinos, o plano prioriza as frentes de maior peso no ciclo. Algumas ficarão fora do cronograma.`
+                    : `Depois de reservar tempo para os treinos, o plano prioriza as matérias de maior peso na prova. Algumas matérias ficarão fora do cronograma.`;
                 el('wizard-resumo').append(aviso);
             }
         }
@@ -296,6 +678,10 @@
         if (etapa !== 3) el('wizard-avancar').append(window.IconesPixel.criar('direita'));
         document.querySelectorAll('.ajuda-contextual:popover-open').forEach(p => p.hidePopover());
         el('wizard-erro').textContent = '';
+        if (etapa === 2) {
+            renderizarHabilidadesIdioma();
+            renderizarResumoMateriaUnica();
+        }
         if (etapa === 3) resumo();
         guardarRascunho();
         atualizarAtalhoPlanejamento();
@@ -348,13 +734,13 @@
             guardarRascunho();
             if (etapa === 0 && !editando) salvarProjeto(false);
             if (etapa === 1 && !editando) salvarProjeto(true);
-            if (etapa === 2) await salvarObjetos();
+            if (etapa === 2) await salvarMateriasModoAtual();
             if (etapa < 3) return mostrar(etapa + 1);
             for (let n = 0; n < 3; n++) {
                 if (!validar(n, false)) { mostrar(n); validar(n); return; }
             }
             if (!editando) salvarProjeto(true);
-            await salvarObjetos();
+            await salvarMateriasModoAtual();
             if (!editando && window.PraticasStore?.sincronizarMissoesProjeto) {
                 await window.PraticasStore.sincronizarMissoesProjeto(lerObjetoArmazenado('dadosExame'), lerArrayArmazenado('objetosNormalizados'));
             }
@@ -439,6 +825,45 @@
         el('contar-revisoes-na-carga').checked = cargaDiaria?.incluirRevisoes ?? !origemReplanejamento;
         incluirPraticasLegado = cargaDiaria?.incluirPraticas ?? true;
         blocosEscolhidos = Number(rascunho?.valores?.['blocos-por-dia']) || Number(dados?.blocosPorDia ?? dados?.materiasPorDia) || null;
+        tipoProjeto = window.ProjetosModo?.obterTipoProjeto(rascunho?.tipoProjeto ? { tipoProjeto: rascunho.tipoProjeto } : dados) || 'concurso';
+        cicloNumero = Number.isSafeInteger(rascunho?.cicloNumero) && rascunho.cicloNumero >= 1
+            ? rascunho.cicloNumero
+            : (Number.isSafeInteger(dados?.cicloNumero) && dados.cicloNumero >= 1 ? dados.cicloNumero : 1);
+        focoCiclo = (window.ProjetosModo?.FOCOS_CICLO_IDIOMA || ['equilibrado', 'imersao', 'conversacao']).includes(rascunho?.focoCiclo)
+            ? rascunho.focoCiclo
+            : ((window.ProjetosModo?.FOCOS_CICLO_IDIOMA || []).includes(dados?.focoCiclo) ? dados.focoCiclo : 'equilibrado');
+        materiaPrincipalGlobalId = rascunho?.materiaPrincipalGlobalId ?? dados?.materiaPrincipalGlobalId ?? null;
+        nomeSugeridoAutomatico = typeof rascunho?.nomeSugeridoAutomatico === 'string' ? rascunho.nomeSugeridoAutomatico : '';
+        if (rascunho?.habilidadesIdioma && typeof rascunho.habilidadesIdioma === 'object') {
+            for (const sub of subfrentesIdioma()) {
+                const salvo = rascunho.habilidadesIdioma[sub.id];
+                if (salvo && typeof salvo === 'object') {
+                    habilidadesIdioma[sub.id].ativa = Boolean(salvo.ativa);
+                    habilidadesIdioma[sub.id].afinidade = [0.5, 1, 1.5].includes(Number(salvo.afinidade)) ? Number(salvo.afinidade) : 1;
+                }
+            }
+        } else if (tipoProjeto === 'idioma' && projetoIdAtual && window.MateriasStore) {
+            const ativas = window.MateriasStore.listarProjetosMaterias(projetoIdAtual).filter(p => !p.removida && p.subfrenteId);
+            if (ativas.length) {
+                const porSub = new Map(ativas.map(p => [p.subfrenteId, p]));
+                for (const sub of subfrentesIdioma()) {
+                    const reg = porSub.get(sub.id);
+                    habilidadesIdioma[sub.id].ativa = Boolean(reg);
+                    habilidadesIdioma[sub.id].afinidade = reg && [0.5, 1, 1.5].includes(Number(reg.afinidade)) ? Number(reg.afinidade) : 1;
+                }
+                if (!materiaPrincipalGlobalId) materiaPrincipalGlobalId = ativas[0].materiaGlobalId;
+            }
+        } else if (tipoProjeto === 'materia-unica' && !materiaPrincipalGlobalId && projetoIdAtual && window.MateriasStore) {
+            const unica = window.MateriasStore.listarProjetosMaterias(projetoIdAtual).find(p => !p.removida);
+            if (unica) materiaPrincipalGlobalId = unica.materiaGlobalId;
+        }
+        if (el('wizard-materia-principal')) {
+            let nomePrincipal = typeof rascunho?.materiaPrincipal === 'string' ? rascunho.materiaPrincipal : '';
+            if (!nomePrincipal && materiaPrincipalGlobalId && window.MateriasStore) {
+                try { nomePrincipal = window.MateriasStore.resolverMateriaGlobal(materiaPrincipalGlobalId).nomeCanonico; } catch (_) {}
+            }
+            el('wizard-materia-principal').value = nomePrincipal;
+        }
         if (rascunho) {
             inicioWizardMs = Number.isFinite(Number(rascunho.iniciadoEmMs)) && Number(rascunho.iniciadoEmMs) > 0
                 ? Number(rascunho.iniciadoEmMs)
@@ -447,7 +872,7 @@
             dias.forEach(d => { el(`btn-${d}`).checked = Array.isArray(rascunho.dias) && rascunho.dias.includes(d); });
             etapa = Math.min(3, Math.max(0, Math.floor(Number(rascunho.etapa) || 0)));
         }
-        atualizarBlocos();
+        aplicarModoUI();
         revisoes = window.WizardRevisoes.iniciar({
             dados, rascunho, projetoExistente: Boolean(origemReplanejamento),
             calendarioAtual: () => ({ dataInicioF: el('dataInicio').value, dataFinalF: el('dataFinal').value, listaDiaDaSemana: selecionados() }),
@@ -463,12 +888,98 @@
             dias.forEach(d => { el(`btn-${d}`).checked = el('btn-checkAll').checked; });
             revisoes.atualizar(); sincronizarControles(); guardarRascunho(); limparErros();
         });
+        document.querySelectorAll('input[name="wizard-tipo-projeto"]').forEach(radio => radio.addEventListener('change', () => {
+            if (origemReplanejamento || !radio.checked) return;
+            tipoProjeto = radio.value;
+            aplicarModoUI();
+            limparErros();
+            guardarRascunho();
+        }));
+        el('wizard-materia-principal')?.addEventListener('input', () => {
+            const valor = el('wizard-materia-principal').value.trim();
+            const encontrada = resolverGlobalAtivaPorNome(valor);
+            materiaPrincipalGlobalId = encontrada ? encontrada.materiaGlobalId : null;
+            if (el('wizard-principal-catalogo')) el('wizard-principal-catalogo').value = materiaPrincipalGlobalId || '';
+            sugerirNomeProjetoSeAutomatico(encontrada ? encontrada.nomeCanonico : valor);
+            atualizarChipsIdiomaECiclo();
+            renderizarResumoMateriaUnica();
+            limparErros();
+            guardarRascunho();
+        });
+        el('wizard-principal-catalogo')?.addEventListener('change', () => {
+            const id = el('wizard-principal-catalogo').value;
+            materiaPrincipalGlobalId = id || null;
+            if (id && window.MateriasStore) {
+                try {
+                    const g = window.MateriasStore.resolverMateriaGlobal(id);
+                    el('wizard-materia-principal').value = g.nomeCanonico;
+                    sugerirNomeProjetoSeAutomatico(g.nomeCanonico);
+                } catch (_) {}
+            }
+            atualizarChipsIdiomaECiclo();
+            renderizarResumoMateriaUnica();
+            limparErros();
+            guardarRascunho();
+        });
+        document.querySelectorAll('[data-idioma-sugestao]').forEach(btn => btn.addEventListener('click', () => {
+            if (origemReplanejamento) return;
+            const nome = btn.dataset.idiomaSugestao;
+            const encontrada = resolverGlobalAtivaPorNome(nome);
+            materiaPrincipalGlobalId = encontrada ? encontrada.materiaGlobalId : null;
+            el('wizard-materia-principal').value = encontrada ? encontrada.nomeCanonico : nome;
+            if (el('wizard-principal-catalogo')) el('wizard-principal-catalogo').value = materiaPrincipalGlobalId || '';
+            sugerirNomeProjetoSeAutomatico(el('wizard-materia-principal').value);
+            atualizarChipsIdiomaECiclo();
+            renderizarResumoMateriaUnica();
+            limparErros();
+            guardarRascunho();
+        }));
+        document.querySelectorAll('[data-ciclo-dias]').forEach(btn => btn.addEventListener('click', () => {
+            if (!el('dataInicio').value) el('dataInicio').value = hojeLocalIso();
+            const diasCiclo = Number(btn.dataset.cicloDias);
+            if (window.CalendarioJornada?.somarDias) {
+                el('dataFinal').value = window.CalendarioJornada.somarDias(el('dataInicio').value, diasCiclo - 1);
+            }
+            revisoes.atualizar();
+            atualizarChipsIdiomaECiclo();
+            limparErros();
+            guardarRascunho();
+        }));
+        document.querySelectorAll('input[name="wizard-foco-ciclo"]').forEach(radio => radio.addEventListener('change', () => {
+            if (!radio.checked) return;
+            focoCiclo = radio.value;
+            renderizarHabilidadesIdioma();
+            limparErros();
+            guardarRascunho();
+        }));
+        el('wizard-idioma-habilidades')?.addEventListener('input', evento => {
+            const subAf = evento.target.dataset?.habilidadeAfinidade;
+            if (!subAf || !habilidadesIdioma[subAf]) return;
+            habilidadesIdioma[subAf].afinidade = Number(evento.target.value);
+            renderizarHabilidadesIdioma();
+            el(`habilidade-afinidade-${subAf}`)?.focus();
+            limparErros();
+            guardarRascunho();
+        });
+        el('wizard-idioma-habilidades')?.addEventListener('change', evento => {
+            const subToggle = evento.target.dataset?.habilidadeToggle;
+            if (!subToggle || !habilidadesIdioma[subToggle]) return;
+            habilidadesIdioma[subToggle].ativa = evento.target.checked;
+            renderizarHabilidadesIdioma();
+            const alvo = el('wizard-idioma-habilidades').querySelector(`[data-habilidade-toggle="${subToggle}"]`);
+            alvo?.focus();
+            limparErros();
+            guardarRascunho();
+        });
         document.querySelector('.wizard-shell').addEventListener('input', (event) => {
-            if (event.target.closest('#pratica-form, #wizard-revisoes')) return;
-            if (event.target.id === 'btn-checkAll') return;
+            if (event.target.closest('#pratica-form, #wizard-revisoes, #wizard-idioma-habilidades')) return;
+            if (['btn-checkAll', 'wizard-materia-principal'].includes(event.target.id)) return;
             if (event.target.id === 'blocos-por-dia') blocosEscolhidos = Number(el('blocos-por-dia').value);
             if (event.target.id === 'horas-por-dia') atualizarBlocos();
-            if (['dataInicio', 'dataFinal'].includes(event.target.id) || event.target.closest('#btn-dia-semana')) revisoes.atualizar();
+            if (['dataInicio', 'dataFinal'].includes(event.target.id) || event.target.closest('#btn-dia-semana')) {
+                revisoes.atualizar();
+                atualizarChipsIdiomaECiclo();
+            }
             limparErros(); sincronizarControles(); guardarRascunho();
         });
         document.querySelector('.wizard-shell').addEventListener('change', (event) => {
@@ -539,18 +1050,19 @@
                         const globaisAtivasExtras = new Set(
                             participacoes
                                 .filter(p => !p.removida && !idsOriginais.has(p.projetoMateriaId))
-                                .map(p => window.MateriasStore.resolverMateriaGlobal(p.materiaGlobalId).materiaGlobalId)
+                                .map(p => JSON.stringify([window.MateriasStore.resolverMateriaGlobal(p.materiaGlobalId).materiaGlobalId, p.subfrenteId ?? null]))
                         );
                         const colisaoDuplicata = originais.some(m => {
                             const p = porId.get(m.projetoMateriaId);
                             if (!p?.removida) return false;
                             const globalId = window.MateriasStore.resolverMateriaGlobal(p.materiaGlobalId).materiaGlobalId;
-                            return globaisAtivasExtras.has(globalId);
+                            return globaisAtivasExtras.has(JSON.stringify([globalId, p.subfrenteId ?? null]));
                         });
                         if (colisaoDuplicata) {
                             const ativasAntes = participacoes.filter(p => !p.removida).map(p => ({
                                 Materia: p.nomeExibicao ?? window.MateriasStore.resolverMateriaGlobal(p.materiaGlobalId).nomeCanonico,
                                 projetoMateriaId: p.projetoMateriaId,
+                                ...(p.subfrenteId ? { subfrenteId: p.subfrenteId } : {}),
                                 Nquestoes: p.Nquestoes,
                                 peso: p.peso,
                                 afinidade: p.afinidade
@@ -613,4 +1125,32 @@
         });
         el('wizard-erro').textContent = '';
     }
+
+    window.WizardModo = Object.freeze({
+        obterTipoProjeto: () => tipoProjeto,
+        obterMateriasPrevistas() {
+            if (tipoProjeto === 'concurso') return [];
+            const projetoId = window.ProjetosStore?.idAtual?.() || lerObjetoArmazenado('dadosExame')?.projetoId;
+            if (!projetoId || !window.MateriasStore) return [];
+            const existentes = window.MateriasStore.listarProjetosMaterias(projetoId);
+            if (tipoProjeto === 'idioma') {
+                return subfrentesIdioma().filter(s => habilidadesIdioma[s.id]?.ativa).map(s => {
+                    const p = materiaPrincipalGlobalId
+                        ? existentes.find(x => x.materiaGlobalId === materiaPrincipalGlobalId && x.subfrenteId === s.id)
+                        : null;
+                    return {
+                        projetoMateriaId: p?.projetoMateriaId || `previa-${s.id}`,
+                        Materia: s.nome,
+                        Nquestoes: 10,
+                        peso: PESOS_FOCO_IDIOMA[focoCiclo]?.[s.id] ?? 2,
+                        afinidade: Number(habilidadesIdioma[s.id]?.afinidade) || 1
+                    };
+                });
+            }
+            const nome = el('wizard-materia-principal')?.value.trim();
+            if (!nome) return [];
+            const p = materiaPrincipalGlobalId ? existentes.find(x => x.materiaGlobalId === materiaPrincipalGlobalId && !x.subfrenteId) : null;
+            return [{ projetoMateriaId: p?.projetoMateriaId || 'previa-unica', Materia: nome, Nquestoes: 10, peso: 2, afinidade: 1 }];
+        }
+    });
 })();

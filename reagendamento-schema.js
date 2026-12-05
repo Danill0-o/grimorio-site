@@ -5,7 +5,7 @@
     const texto = v => typeof v === 'string' && v.trim() !== '';
     const exigir = (condicao, mensagem) => { if (!condicao) throw new Error(`Reagendamento: ${mensagem}`); };
     const semana = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sab'];
-    const tipos = ['redacao', 'discursiva', 'estudo-caso', 'peca', 'sentenca', 'parecer', 'simulado', 'taf', 'outra'];
+    const tipos = ['redacao', 'discursiva', 'estudo-caso', 'peca', 'sentenca', 'parecer', 'simulado', 'taf', 'conversacao', 'imersao-guiada', 'vocabulario', 'projeto-pratico', 'exercicios', 'outra'];
     function campos(valor, nomes) {
         return objeto(valor) && Object.keys(valor).length === nomes.length && nomes.every(c => Object.hasOwn(valor, c));
     }

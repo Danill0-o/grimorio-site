@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>Página não encontrada — Grimório</title>
+    <base href="/grimorio-site/">
+    <script>
+        // Pages serve este HTML na própria URL inválida, inclusive em caminhos aninhados.
+        const caminhoPublicado = /^\/grimorio-site(?:\/|$)/.test(location.pathname);
+        if (!caminhoPublicado) document.querySelector('base').href = location.protocol === 'file:' ? './' : '/';
+    </script>
+    <script src="tema-inicial.js"></script>
+    <link rel="stylesheet" href="css/grimorio.css?v=interface-20261118">
+    <link rel="stylesheet" href="css/assets.css?v=temas3-20261022">
+    <link rel="stylesheet" href="css/jornada-interface.css?v=acoes-cards-20261101">
+    <link rel="stylesheet" href="css/icones-pixel.css?v=revisoes-configuraveis-20261112">
+    <link rel="stylesheet" href="css/tipografia-mobile.css?v=20261118">
+    <link rel="stylesheet" href="css/pagina-erro.css?v=20261120">
+</head>
+<body class="pagina-erro">
+    <div class="jornada-shell">
+        <aside class="jornada-menu" aria-label="Menu do Grimório">
+            <details id="jornada-menu-aberto" open>
+                <summary>Menu do Grimório</summary>
+                <nav aria-label="Navegação principal">
+                    <p class="jornada-menu-titulo">Seu Grimório</p>
+                    <a href="perfil.html">Perfil</a>
+                    <a href="conquistas.html">Conquistas</a>
+                    <a href="home.html">Meus projetos</a>
+                    <a href="materias.html">Catálogo de matérias</a>
+                    <a href="historico.html">Histórico de estudos</a>
+                </nav>
+            </details>
+        </aside>
+        <div class="jornada-pagina">
+            <header class="pagina-erro-marca">
+                <a class="grimorio-marca" href="home.html" aria-label="Grimório — página inicial">GRIMÓRIO</a>
+            </header>
+            <main class="pagina-erro-conteudo pagina-erro-404" aria-labelledby="pagina-erro-titulo">
+                <div class="erro-404-layout">
+                    <div class="erro-404-cena" aria-hidden="true">
+                        <div class="erro-404-quadro">
+                            <svg viewBox="0 0 64 64" width="144" height="144" shape-rendering="crispEdges" focusable="false">
+                                <rect width="64" height="64" fill="#13182d"/>
+                                <rect x="4" y="6" width="2" height="2" fill="#fde047"/>
+                                <rect x="56" y="8" width="2" height="2" fill="#38bdf8"/>
+                                <rect x="12" y="14" width="1" height="1" fill="#a5b4fc"/>
+                                <rect x="48" y="4" width="1" height="1" fill="#fde047"/>
+                                <rect x="8" y="40" width="2" height="2" fill="#a5b4fc"/>
+                                <rect x="54" y="34" width="2" height="2" fill="#fde047"/>
+                                <!-- Folha solta flutuando -->
+                                <rect x="40" y="7" width="14" height="16" fill="#0b0d19"/>
+                                <rect x="41" y="8" width="12" height="14" fill="#f6e7c1"/>
+                                <rect x="43" y="10" width="6" height="1" fill="#8c6230"/>
+                                <rect x="43" y="13" width="8" height="1" fill="#8c6230"/>
+                                <rect x="43" y="16" width="5" height="1" fill="#8c6230"/>
+                                <rect x="49" y="18" width="3" height="3" fill="#d97706"/>
+                                <!-- Grimório aberto -->
+                                <rect x="8" y="21" width="44" height="23" fill="#0b0d19"/>
+                                <rect x="10" y="22" width="40" height="20" fill="#6e4720"/>
+                                <rect x="12" y="23" width="17" height="16" fill="#f3e2b8"/>
+                                <rect x="31" y="23" width="17" height="16" fill="#e6ce96"/>
+                                <rect x="29" y="22" width="2" height="18" fill="#472c12"/>
+                                <!-- Linhas de pergaminho -->
+                                <rect x="14" y="26" width="11" height="2" fill="#8c6230"/>
+                                <rect x="14" y="30" width="13" height="1" fill="#8c6230"/>
+                                <rect x="14" y="33" width="9" height="1" fill="#8c6230"/>
+                                <rect x="14" y="36" width="12" height="1" fill="#8c6230"/>
+                                <!-- Runa e marca de busca na página direita -->
+                                <rect x="35" y="25" width="9" height="9" fill="#142b29"/>
+                                <rect x="36" y="26" width="7" height="7" fill="#2de091"/>
+                                <rect x="38" y="28" width="3" height="3" fill="#a8ffdb"/>
+                                <rect x="34" y="36" width="11" height="1" fill="#8c6230"/>
+                                <!-- Placa pixel 404 -->
+                                <rect x="11" y="47" width="42" height="13" fill="#0b0d19"/>
+                                <rect x="12" y="48" width="40" height="11" fill="#d4a24c"/>
+                                <rect x="13" y="49" width="38" height="9" fill="#181f36"/>
+                                <!-- Dígito 4 -->
+                                <rect x="17" y="51" width="1" height="3" fill="#fde047"/>
+                                <rect x="20" y="51" width="1" height="5" fill="#fde047"/>
+                                <rect x="17" y="53" width="4" height="1" fill="#fde047"/>
+                                <!-- Dígito 0 -->
+                                <rect x="29" y="51" width="4" height="1" fill="#fde047"/>
+                                <rect x="29" y="55" width="4" height="1" fill="#fde047"/>
+                                <rect x="29" y="51" width="1" height="5" fill="#fde047"/>
+                                <rect x="32" y="51" width="1" height="5" fill="#fde047"/>
+                                <!-- Dígito 4 -->
+                                <rect x="41" y="51" width="1" height="3" fill="#fde047"/>
+                                <rect x="44" y="51" width="1" height="5" fill="#fde047"/>
+                                <rect x="41" y="53" width="4" height="1" fill="#fde047"/>
+                            </svg>
+                        </div>
+                    </div>
+                    <div class="erro-404-corpo">
+                        <p class="jornada-kicker">Erro 404</p>
+                        <h1 id="pagina-erro-titulo">Página não encontrada</h1>
+                        <div class="erro-404-divisor" aria-hidden="true"></div>
+                        <p class="erro-404-descricao">Este capítulo não está no Grimório. O endereço pode estar incorreto ou a página pode ter mudado de lugar.</p>
+                        <p class="erro-404-dica">Use o botão abaixo para voltar aos seus projetos ou navegue pelo menu ao lado.</p>
+                        <div class="pagina-erro-acoes">
+                            <a class="pagina-erro-cta" href="home.html">Voltar para Meus projetos</a>
+                            <button type="button" id="erro-voltar-anterior" class="pagina-erro-btn-secundario" hidden>Voltar à página anterior</button>
+                        </div>
+                    </div>
+                </div>
+            </main>
+        </div>
+    </div>
+    <footer class="site-rodape">
+        <p><strong>GRIMÓRIO</strong></p>
+        <p><small>Cada dia de estudo escreve um novo capítulo.</small></p>
+    </footer>
+    <script>
+        const larguraMenu = matchMedia('(min-width:1100px)');
+        const ajustarMenu = () => { document.getElementById('jornada-menu-aberto').open = larguraMenu.matches; };
+        ajustarMenu();
+        larguraMenu.addEventListener('change', ajustarMenu);
+        const botaoVoltar = document.getElementById('erro-voltar-anterior');
+        if (botaoVoltar && history.length > 1) {
+            botaoVoltar.hidden = false;
+            botaoVoltar.addEventListener('click', () => history.back());
+        }
+    </script>
+</body>
+</html>

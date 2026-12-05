@@ -14,7 +14,8 @@
     const STORE_NOME = 'diretorio';
     const CHAVE_HANDLE = 'pastaFixa';
     const ANTERIOR = 'grimorioBackupAnteriorV1', JOURNAL = 'grimorioRestauracaoV1';
-    const storageNativo = window.localStorage;
+    const somenteValidacao = document.currentScript?.hasAttribute('data-somente-validacao');
+    const storageNativo = somenteValidacao ? null : window.localStorage;
     let bloqueado = false, restaurando = false, liberarUso = null, pronta = Promise.resolve(), usoPedido = Promise.resolve();
     let operacaoExclusiva = false;
     const objeto = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -72,7 +73,7 @@
         throw new Error('Os dados estão mudando em outra aba. Tente baixar novamente.');
     }
 
-    function validarBackup(dados) {
+    function lerBackupValidado(dados) {
         const obj = typeof dados === 'string' ? (() => {
             try { return JSON.parse(dados); } catch (_) { throw new Error('O arquivo selecionado não é um JSON válido.'); }
         })() : dados;
@@ -92,8 +93,23 @@
             entradas[k] = v;
         }
         exigir(Object.keys(entradas).length > 0, 'o arquivo não contém dados para restaurar.');
-        validarConteudo(entradas);
-        return entradas;
+        return {entradas, dadosEfetivos: validarConteudo(entradas)};
+    }
+
+    function validarBackup(dados) {
+        return lerBackupValidado(dados).entradas;
+    }
+
+    function resumirBackup(dados) {
+        const {dadosEfetivos} = lerBackupValidado(dados);
+        const projetos = Object.entries(dadosEfetivos)
+            .filter(([chave]) => /^projetoV1:[^:]+:registro$/.test(chave))
+            .map(([, registro]) => registro);
+        return {
+            ativos: projetos.filter(p => !p.arquivado && !p.removido).length,
+            arquivados: projetos.filter(p => p.arquivado && !p.removido).length,
+            removidos: projetos.filter(p => p.removido).length
+        };
     }
 
     function validarConteudo(entradas) {
@@ -159,12 +175,14 @@
             resolver(id);
         }
         for (const [id, p] of Object.entries(participacoes)) {
-            exigir(objeto(p) && Object.keys(p).every(k => ['projetoMateriaId', 'projetoId', 'materiaGlobalId', 'nomeExibicao', 'Nquestoes', 'peso', 'afinidade', 'criadoEm', 'removida'].includes(k))
+            exigir(objeto(p) && Object.keys(p).every(k => ['projetoMateriaId', 'projetoId', 'materiaGlobalId', 'nomeExibicao', 'subfrenteId', 'Nquestoes', 'peso', 'afinidade', 'criadoEm', 'removida'].includes(k))
                 && idValido(id, 'projeto-materia') && p.projetoMateriaId === id && texto(p.projetoId)
-                && (p.nomeExibicao === null || texto(p.nomeExibicao)) && typeof p.removida === 'boolean' && instante(p.criadoEm)
+                && (p.nomeExibicao === null || texto(p.nomeExibicao))
+                && (p.subfrenteId === undefined || p.subfrenteId === null || (typeof p.subfrenteId === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(p.subfrenteId)))
+                && typeof p.removida === 'boolean' && instante(p.criadoEm)
                 && Number.isInteger(p.Nquestoes) && p.Nquestoes >= 0 && Number.isFinite(p.peso) && p.peso >= 0 && [0.5, 1, 1.5].includes(p.afinidade), 'participação.');
             resolver(p.materiaGlobalId);
-            const chave = JSON.stringify([p.projetoId, p.materiaGlobalId]);
+            const chave = JSON.stringify([p.projetoId, p.materiaGlobalId, p.subfrenteId ?? null]);
             if (!p.removida) { exigir(!unicas.has(chave), 'participação ativa duplicada.'); unicas.add(chave); }
         }
         function vinculo(id, projetoId) { exigir(texto(id) && participacoes[id]?.projetoId === projetoId, 'projetoMateriaId ausente ou pertencente a outro projeto.'); }
@@ -307,6 +325,7 @@
                     && (/^dia[1-9]\d*$/.test(v.diaJornada) || v.diaJornada === 'folga-' + v.dataOrigem)
                     && civil(v.dataOrigem) && instante(v.criadoEm), 'atividade extra.');
                 if (v.projetoMateriaId !== null) vinculo(v.projetoMateriaId, projetoId);
+                if (v.revisoes !== undefined) exigir(['pendentes', 'aceitas', 'recusadas'].includes(v.revisoes), 'escolha de revisões do extra.');
                 if (v.registroManualPendente) { sessao(v.registroManualPendente); exigir(v.registroManualPendente.blocoExtraId === v.blocoId && v.registroManualPendente.projetoMateriaId === v.projetoMateriaId, 'registro pendente do extra.'); }
             }
             if (nome === 'notasBlocosV1') { exigir(objeto(v), 'notas.'); for (const [id, nota] of Object.entries(v)) { exigir(objeto(nota) && nota.blocoId === id && typeof nota.texto === 'string' && nota.texto.length <= 140, 'nota de bloco.'); vinculo(nota.projetoMateriaId, nota.projetoId); } }
@@ -420,6 +439,7 @@
                 && texto(b.texto) && b.texto.length <= 120 && b.normalizado === normalizar(b.texto), 'memória de busca.'); resolver(b.materiaGlobalId); });
             Object.entries(m.recentes).forEach(([id, data]) => { resolver(id); exigir(instante(data), 'data da memória.'); });
         }
+        return parsed;
     }
 
     function verificarTimerAtivo(storage) {
@@ -634,6 +654,11 @@
         return { modo: 'download', exportadoEm: dados.exportadoEm };
     }
 
+    if (somenteValidacao) {
+        window.BackupLocal = { resumirBackup };
+        return;
+    }
+
     window.BackupLocal = {
         validarPomodoro,
         exportar,
@@ -646,6 +671,7 @@
         salvarRapido,
         exportarAnterior,
         garantirDisponivel,
+        vincularControles,
         get pronta() { return pronta; },
         get bloqueado() { return bloqueado; }
     };
@@ -752,7 +778,7 @@
         };
     }
 
-    document.addEventListener('DOMContentLoaded', () => {
+    function vincularControles() {
         for (const botao of document.querySelectorAll('[data-backup-exportar]')) {
             botao.addEventListener('click', () => {
                 const status = document.getElementById(botao.dataset.backupStatus);
@@ -840,5 +866,6 @@
                 }
             });
         }
-    });
+    }
+    document.addEventListener('DOMContentLoaded', vincularControles);
 })();

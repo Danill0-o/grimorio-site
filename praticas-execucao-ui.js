@@ -286,7 +286,8 @@
         dialogo.querySelectorAll('fieldset').forEach(f => { f.disabled = ocupado || somenteConsulta; });
         dialogo.querySelector('#pratica-form-avaliacao fieldset').disabled ||= !contexto.missao.concluida;
         const formPreset = dialogo.querySelector('#pratica-form-preset');
-        formPreset.hidden = ['taf', 'simulado'].includes(contexto.missao.tipo) || Boolean(contexto.missao.presetXpId || contexto.missao.perfilXp);
+        const tipoTempo = Boolean(window.PraticasProgressao?.eTipoTempo?.(contexto.missao.tipo));
+        formPreset.hidden = ['taf', 'simulado'].includes(contexto.missao.tipo) || tipoTempo || Boolean(contexto.missao.presetXpId || contexto.missao.perfilXp);
         formPreset.querySelector('fieldset').disabled ||= !contexto.conclusoes.length && !contexto.sessoes.length;
         dialogo.querySelectorAll('[data-excluir]').forEach(b => { b.disabled = ocupado; });
     }
@@ -294,9 +295,12 @@
         if (!missaoAtual) return;
         contexto = api().consultar(missaoAtual);
         const m = contexto.missao;
+        const tipoTempo = Boolean(window.PraticasProgressao?.eTipoTempo?.(m.tipo));
         dialogo.querySelector('[data-regra-xp]').textContent = m.tipo === 'taf'
             ? 'O TAF mantém sua progressão por tempo de treino registrado.'
-            : 'Ao terminar o treino, selecione “Concluir atividade” para receber o XP.';
+            : tipoTempo
+                ? 'Conclua a atividade para receber 1 XP por minuto registrado.'
+                : 'Ao terminar o treino, selecione “Concluir atividade” para receber o XP.';
         dialogo.querySelector('[data-abrir-cronometro]').hidden = !m.usaCronometro;
         const formTaf = dialogo.querySelector('#pratica-form-taf');
         formTaf.hidden = m.tipo !== 'taf';
@@ -310,7 +314,8 @@
             'acima-teto': 'Tempo acima da faixa prevista · recompensa completa, sem bônus.',
             'aguardando-conclusao': 'O XP será calculado após a realização.',
             'sem-preset': 'Sem recompensa de XP definida.',
-            'tempo-taf': 'TAF: 1 XP por minuto de treinamento registrado.'
+            'tempo-taf': 'TAF: 1 XP por minuto de treinamento registrado.',
+            'tempo-pratica': '1 XP por minuto de prática registrado.'
         };
         dialogo.querySelector('[data-xp]').textContent = p ? `${p.xp.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} XP · ${zonas[p.zona]}` : '';
         previaPerfilMissao();

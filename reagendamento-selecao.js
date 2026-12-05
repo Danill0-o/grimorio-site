@@ -10,6 +10,7 @@
         dialog.querySelector('[data-passo="-1"]').append(IconesPixel.criar('esquerda'));
         dialog.querySelector('[data-passo="1"]').append(IconesPixel.criar('direita'));
         const formatarData = iso => iso ? iso.split('-').reverse().join('/') : '';
+        const seletorCartas = '#jornada-cards > .dia-card[data-data-prevista]:not([data-somente-praticas], [data-estudo-extra])';
         let origem, candidato, botoes, abrindoEditor = false;
         function instruir() {
             if (etapa) etapa.textContent = origem
@@ -95,7 +96,7 @@
             origem = candidato = null;
             abrindoEditor = false;
             const hoje = CalendarioJornada.dataLocal();
-            const cartas = [...document.querySelectorAll('#jornada-cards > .dia-card[data-data-prevista]')];
+            const cartas = [...document.querySelectorAll(seletorCartas)];
             botoes = [];
             trilha.replaceChildren(...cartas.filter(c => c.dataset.dataPrevista >= hoje).map(carta => {
                 const item = document.createElement('div'), copia = carta.cloneNode(true);
@@ -163,7 +164,7 @@
             url.searchParams.delete('reorganizar');
             history.replaceState(null, '', url);
             queueMicrotask(() => {
-                if (!dialog.open && document.querySelector('#jornada-cards > .dia-card[data-data-prevista]')) {
+                if (!dialog.open && document.querySelector(seletorCartas)) {
                     abrir.click();
                 }
             });

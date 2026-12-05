@@ -3,24 +3,100 @@
 .nota-botao { position: relative; }
 .nota-botao small { position: absolute; right: 2px; bottom: 1px; font: bold 10px sans-serif; }
 .nota-preenchida { background: #d6ead0; border-color: #41613b; }
-.nota-botao:focus-visible, .nota-balao button:focus-visible { outline: 3px solid #236e99; outline-offset: 3px; }
-.nota-balao { position: fixed; margin: 0; box-sizing: border-box; width: 370px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); overflow: auto; padding: 22px; border: 2px solid #674724; border-radius: 18px 18px 18px 3px; background: #fff9e8; color: #332411; box-shadow: -9px 9px 0 #c5ac78, 0 18px 48px #0005; }
-.nota-balao::backdrop { background: #24180c30; }
-.nota-balao h2 { font-size: 18px; margin: 0 0 16px; }
-.nota-balao label, .nota-balao textarea { display: block; width: 100%; }
-.nota-balao textarea { box-sizing: border-box; margin: 8px 0; padding: 10px; resize: vertical; min-height: 96px; border: 1px solid #a38b62; border-radius: 8px; background: #fffdf5; color: #332411; font: inherit; }
+.nota-botao:focus-visible, .nota-balao button:focus-visible, .caderno-projeto-dialog button:focus-visible { outline: 3px solid var(--pixel-gold-bright, #236e99); outline-offset: 2px; }
+.nota-balao { position: fixed; margin: 0; box-sizing: border-box; width: 370px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); overflow: visible; padding: 22px; border: 2px solid var(--pixel-bronze, #674724); border-radius: 18px 18px 18px 3px; background: var(--pixel-surface); color: var(--texto-comum, var(--pixel-ink)); box-shadow: -9px 9px 0 rgba(0, 0, 0, 0.28), 0 18px 48px #0005; }
+.nota-balao.nota-balao-expandido { width: min(540px, calc(100vw - 24px)); border-radius: 6px; }
+.nota-balao.nota-balao-expandido::before { display: none; }
+.nota-balao::backdrop, .caderno-projeto-dialog::backdrop { background: rgba(15, 10, 6, 0.65); }
+.nota-balao h2 { font-size: 18px; margin: 0 0 14px; }
+.nota-balao h3 { font-size: 15px; margin: 0; color: var(--texto-destaque, var(--pixel-ink)) !important; }
+.nota-balao label, .nota-balao textarea, .nota-balao input { display: block; width: 100%; box-sizing: border-box; }
+.nota-balao textarea, .nota-balao input[type="text"] { margin: 6px 0; padding: 9px 10px; border: 2px solid var(--pixel-bronze, #a38b62); border-radius: 6px; background: var(--pixel-surface-elevated); color: var(--texto-comum, var(--pixel-ink)); font: inherit; }
+.nota-balao textarea { resize: vertical; min-height: 76px; }
 .nota-balao #nota-erro:empty { display: none; }
-.nota-acoes { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
-.nota-acoes button { padding: 9px 12px; border: 1px solid #75512b; border-radius: 6px; background: #f1dfab; color: #332411; cursor: pointer; }
+.nota-acoes { position: sticky; bottom: 0; z-index: 2; display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 16px; padding-top: 10px; background: var(--pixel-surface); border-top: 1px solid var(--pixel-bronze, #674724); }
+html body .nota-balao .nota-acoes button:is(:hover, :active) { transform: none; }
+html body .nota-balao .nota-acoes button,
+html body .nota-balao button.nota-modo-btn,
+html body .nota-balao button.nota-vocab-adicionar,
+html body .nota-balao button.nota-vocab-remover,
+html body button.vocab-revelar-btn,
+html body button.revisao-ativa-toggle,
+html body .caderno-projeto-dialog button:not(.pixel-fechar) { min-height: 40px; padding: 8px 12px; border: 2px solid var(--pixel-border-outer, #75512b); border-radius: 4px; background: var(--pixel-btn-sec-bg, var(--pixel-surface-alt)) !important; background-color: var(--pixel-btn-sec-bg, var(--pixel-surface-alt)) !important; color: var(--pixel-btn-sec-text, var(--texto-comum)) !important; text-shadow: none !important; font: inherit; font-weight: 600; cursor: pointer; }
+html body .nota-balao .nota-acoes button[type="submit"]:not(:disabled),
+html body .nota-balao button.nota-modo-btn[aria-pressed="true"]:not(:disabled) { background: var(--pixel-btn-bg) !important; background-color: var(--pixel-btn-bg) !important; color: var(--pixel-btn-text) !important; }
+html body .nota-balao button.nota-modo-btn[aria-pressed="true"]:not(:disabled) { box-shadow: inset 0 0 0 2px var(--pixel-gold) !important; }
+html body .nota-balao .nota-acoes button[type="submit"]:not(:disabled):is(:hover, :focus-visible),
+html body .nota-balao button.nota-modo-btn[aria-pressed="true"]:not(:disabled):is(:hover, :focus-visible) { background: var(--pixel-btn-hover) !important; background-color: var(--pixel-btn-hover) !important; color: var(--pixel-btn-text) !important; }
+html body .nota-balao .nota-acoes button:not([type="submit"]):not(:disabled):is(:hover, :focus-visible),
+html body .nota-balao button.nota-modo-btn[aria-pressed="false"]:not(:disabled):is(:hover, :focus-visible),
+html body .nota-balao button.nota-vocab-adicionar:not(:disabled):is(:hover, :focus-visible),
+html body .nota-balao button.nota-vocab-remover:not(:disabled):is(:hover, :focus-visible),
+html body .revisao-caderno button.vocab-revelar-btn:not(:disabled):is(:hover, :focus-visible),
+html body .revisao-caderno button.revisao-ativa-toggle:not(:disabled):is(:hover, :focus-visible),
+html body .caderno-projeto-dialog button:not(.pixel-fechar):not(:disabled):is(:hover, :focus-visible) { background: var(--pixel-btn-sec-hover, var(--pixel-surface-elevated)) !important; background-color: var(--pixel-btn-sec-hover, var(--pixel-surface-elevated)) !important; color: var(--pixel-btn-sec-text, var(--texto-comum)) !important; }
 .nota-revisao { white-space: pre-wrap; overflow-wrap: anywhere; }
-.nota-balao { overflow: visible; }
-.nota-balao form { max-height: calc(100dvh - 72px); overflow: auto; }
-.nota-balao::before { content: ''; position: absolute; left: -14px; top: 34px; width: 24px; height: 24px; background: #fff9e8; border-left: 2px solid #674724; border-bottom: 2px solid #674724; transform: rotate(45deg); }
+.nota-balao form { max-height: calc(100dvh - 72px); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding-right: 4px; }
+.nota-balao::before { content: ''; position: absolute; left: -14px; top: 34px; width: 24px; height: 24px; background: var(--pixel-surface); border-left: 2px solid var(--pixel-bronze, #674724); border-bottom: 2px solid var(--pixel-bronze, #674724); transform: rotate(45deg); }
 @media (max-width: 600px) { .nota-balao::before { display: none; } }
 
 /* Título funcional: legibilidade em todos os temas, inclusive Fliperama. */
 .nota-balao #nota-titulo { color: var(--texto-destaque, var(--pixel-ink)) !important; text-shadow: none !important; }
+.nota-balao :is(label, small, p) { color: var(--texto-comum, var(--pixel-ink)) !important; }
 
-.nota-balao { background: var(--pixel-surface); color: var(--texto-comum, var(--pixel-ink)); }
-.nota-balao::before { background: var(--pixel-surface); }
-.nota-balao :is(label,small,p) { color: var(--texto-comum, var(--pixel-ink)) !important; }
+/* Caderno de Sessão v2: alternador Simples/Expandido, detalhes, anotações e vocabulário */
+.nota-modo-alternador { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0 0 12px; }
+.nota-modo-alternador[hidden] { display: none; }
+.nota-detalhes-concurso { margin-top: 12px; padding: 8px 10px; border: 1px solid var(--pixel-bronze); background: var(--pixel-surface-alt); }
+.nota-detalhes-concurso summary { cursor: pointer; font-weight: 600; color: var(--texto-comum, var(--pixel-ink)); }
+.nota-anotacoes-bloco { margin-top: 12px; }
+.nota-vocabulario-secao { margin-top: 14px; padding-top: 12px; border-top: 2px solid var(--pixel-bronze); }
+.nota-vocab-cabecalho { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.nota-vocab-campos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: end; }
+.nota-vocab-campo-exemplo { grid-column: 1 / -1; }
+.nota-vocab-adicionar { grid-column: 1 / -1; justify-self: start; }
+.nota-vocab-lista { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.nota-vocab-vazio { font-size: 0.88rem; color: var(--texto-secundario, var(--pixel-ink-muted)); }
+.nota-vocab-item { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--pixel-bronze); background: var(--pixel-surface-elevated); }
+.nota-vocab-texto { flex: 1 1 180px; min-width: 0; }
+.nota-vocab-par { margin: 0; font-size: 0.9rem; overflow-wrap: anywhere; }
+.nota-vocab-exemplo { display: block; margin-top: 3px; font-style: italic; overflow-wrap: anywhere; }
+.nota-vocab-remover { min-height: 36px; padding: 4px 10px; font-size: 0.84rem; }
+
+/* Revisão Ativa dentro das revisões da Jornada */
+.revisao-caderno { margin-top: 6px; padding: 6px 8px; border: 1px solid var(--pixel-bronze); background: var(--pixel-surface-alt); color: var(--texto-comum, var(--pixel-ink)); }
+.revisao-caderno summary { cursor: pointer; font-weight: 600; font-size: 0.86rem; color: var(--texto-comum, var(--pixel-ink)); scroll-margin-block: 96px; }
+.revisao-caderno-anotacoes { margin: 8px 0; font-size: 0.86rem; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--texto-comum, var(--pixel-ink)); }
+.revisao-ativa-toggle { margin: 6px 0; min-height: 36px; padding: 5px 10px; font-size: 0.82rem; }
+html body .revisao-caderno button.revisao-ativa-toggle[aria-pressed="true"],
+html body .caderno-projeto-dialog button.caderno-ativa-btn[aria-pressed="true"] { background: var(--pixel-btn-bg) !important; background-color: var(--pixel-btn-bg) !important; color: var(--pixel-btn-text) !important; }
+html body .revisao-caderno button.revisao-ativa-toggle[aria-pressed="true"]:not(:disabled):is(:hover, :focus-visible),
+html body .caderno-projeto-dialog button.caderno-ativa-btn[aria-pressed="true"]:not(:disabled):is(:hover, :focus-visible) { background: var(--pixel-btn-hover) !important; background-color: var(--pixel-btn-hover) !important; color: var(--pixel-btn-text) !important; }
+.revisao-vocab-lista,
+.caderno-vocab-lista { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.vocab-revisao-item { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--pixel-bronze); background: var(--pixel-surface-elevated); color: var(--texto-comum, var(--pixel-ink)); }
+.vocab-revisao-topo { font-size: 0.9rem; overflow-wrap: anywhere; }
+.vocab-revisao-significado { font-size: 0.88rem; color: var(--texto-comum, var(--pixel-ink)); overflow-wrap: anywhere; }
+.vocab-revisao-exemplo { font-size: 0.82rem; font-style: italic; color: var(--texto-secundario, var(--pixel-ink-muted)); overflow-wrap: anywhere; }
+.vocab-revelar-btn { justify-self: start; min-height: 36px; padding: 4px 10px; font-size: 0.82rem; }
+
+/* Modal Caderno do Projeto */
+.caderno-projeto-dialog { box-sizing: border-box; width: min(740px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; padding: 20px; border: 4px solid var(--pixel-bronze); border-radius: 0; background: var(--pixel-surface); color: var(--texto-comum, var(--pixel-ink)); box-shadow: 0 0 0 4px var(--pixel-border-outer), 10px 10px 0 var(--pixel-shadow); }
+.caderno-cabecalho { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+.caderno-cabecalho h2 { margin: 0; font-size: 1.2rem; color: var(--texto-destaque, var(--pixel-ink)); }
+.caderno-filtros { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 10px; align-items: end; margin-bottom: 12px; }
+.caderno-filtros label { display: grid; gap: 4px; font-size: 0.86rem; font-weight: 600; color: var(--texto-comum, var(--pixel-ink)); }
+.caderno-filtros input,
+.caderno-filtros select { width: 100%; min-width: 0; min-height: 40px; padding: 7px 10px; border: 2px solid var(--pixel-bronze); border-radius: 4px; background: var(--pixel-surface-elevated); color: var(--texto-comum, var(--pixel-ink)); font: inherit; font-weight: 400; }
+#caderno-status { margin: 0 0 12px; font-size: 0.9rem; color: var(--texto-secundario, var(--pixel-ink-muted)); }
+.caderno-lista { display: grid; gap: 12px; }
+.caderno-entrada { padding: 12px; border: 2px solid var(--pixel-bronze); background: var(--pixel-card-bg, var(--pixel-surface-elevated)); color: var(--texto-comum, var(--pixel-ink)); }
+.caderno-entrada-topo { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.caderno-entrada-topo h3 { margin: 0; font-size: 1rem; color: var(--texto-destaque, var(--pixel-ink)); }
+.caderno-ir-dia { min-height: 36px; padding: 4px 10px; font-size: 0.84rem; }
+.caderno-entrada-material { margin: 0 0 6px; font-weight: 600; overflow-wrap: anywhere; }
+.caderno-entrada-anotacoes { margin: 0 0 8px; font-size: 0.9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+@media (max-width: 520px) {
+    .nota-vocab-campos { grid-template-columns: minmax(0, 1fr); }
+}

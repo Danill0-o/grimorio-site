@@ -76,8 +76,11 @@
         });
         const valido = inicio && fim && inicio <= fim && Array.isArray(dados.listaDiaDaSemana)
             && dados.listaDiaDaSemana.length > 0 && dados.listaDiaDaSemana.every(dia => semana.includes(dia));
-        const datas = valido ? window.CalendarioJornada.mapear(dados, chaves.length).porDia : {};
+        const mapa = valido ? window.CalendarioJornada.mapear(dados, chaves.length) : { porDia: {}, porData: {} };
+        const datas = mapa.porDia;
         const completo = chaves.every(dia => datas[dia]);
+        resultado.mapa = valido && completo ? mapa : null;
+        resultado.extrasPorFolga = new Map();
         if (!valido || !completo) resultado.aviso = 'Calendário indisponível ou incompleto. O cronograma foi preservado; confira as datas e a rotina do projeto.';
         // Os leitores vigentes recuperam journals; não persistimos totais ou um novo plano.
         const sessoes = window.EstudoStore.listarSessoes();
@@ -128,9 +131,13 @@
                 } else if (quantidade > 1) {
                     realizadosSegundos = Math.min(metaSegundos, Math.max(0, Math.round(realizadosSegundos / quantidade)));
                 }
+                const participacao = window.MateriasStore.obterProjetoMateria(bloco.projetoMateriaId, projetoId);
                 const dominio = dominios.get(globaisPorParticipacao.get(bloco.projetoMateriaId)) || { nivel: 1, percentual: 0 };
-                return { nome: typeof bloco.materia === 'string' && bloco.materia.trim() ? bloco.materia
-                    : window.IdentidadeStore.nomeMateria(bloco.projetoMateriaId), projetoMateriaId: bloco.projetoMateriaId,
+                const nome = typeof bloco.materia === 'string' && bloco.materia.trim() ? bloco.materia
+                    : window.IdentidadeStore.nomeMateria(bloco.projetoMateriaId);
+                const contextoGlobal = participacao?.subfrenteId && dominio.nomeCanonico && dominio.nomeCanonico !== nome
+                    ? dominio.nomeCanonico : null;
+                return { nome, contextoGlobal, projetoMateriaId: bloco.projetoMateriaId,
                     blocoId: bloco.blocoId, numero: indiceBloco + 1, metaSegundos, realizadosSegundos,
                     nivel: dominio.nivel, percentualNivel: dominio.percentual,
                     nota: textoNotaOrigem(bloco) };
@@ -170,10 +177,13 @@
         });
         extras.forEach(extra => {
             const destino = porDia.get(extra.diaJornada);
+            const folga = resultado.mapa && window.EstudoExtra.diaDeFolga(dados, mapa, extra.dataOrigem) === extra.diaJornada;
+            if (folga && !extra.projetoMateriaId) return;
+            const naFolga = folga && progressoPlano.materias[extra.projetoMateriaId];
             if (porExtra.has(extra.blocoId)) throw new Error('Integridade: origem de estudo extra inválida no calendário');
             const segundosRegistrados = segundosPorExtra.get(extra.blocoId) || 0;
             if (!Number.isInteger(segundosRegistrados) || segundosRegistrados < 0) throw new Error('Integridade: tempo de estudo extra inválido no calendário');
-            const foraPlano = !destino || Boolean(valido && completo && destino.dataPrevista !== extra.dataOrigem);
+            const foraPlano = !naFolga && (!destino || Boolean(valido && completo && destino.dataPrevista !== extra.dataOrigem));
             const dominio = extra.projetoMateriaId ? (dominios.get(globaisPorParticipacao.get(extra.projetoMateriaId)) || { nivel: 1, percentual: 0 }) : { nivel: 1, percentual: 0 };
             const projetado = { nome: extra.projetoMateriaId ? window.IdentidadeStore.nomeMateria(extra.projetoMateriaId) : 'Matéria a escolher',
                 projetoMateriaId: extra.projetoMateriaId, blocoId: extra.blocoId, diaJornada: extra.diaJornada,
@@ -181,7 +191,10 @@
                 nivel: dominio.nivel, percentualNivel: dominio.percentual,
                 nota: textoNotaOrigem(extra) };
             if (foraPlano) resultado.extrasForaPlano.push(projetado);
-            else destino.extras.push(projetado);
+            else if (naFolga) {
+                if (!resultado.extrasPorFolga.has(extra.dataOrigem)) resultado.extrasPorFolga.set(extra.dataOrigem, []);
+                resultado.extrasPorFolga.get(extra.dataOrigem).push(projetado);
+            } else destino.extras.push(projetado);
             porExtra.set(extra.blocoId, { ...extra, foraPlano });
         });
         if (resultado.extrasForaPlano.length) resultado.aviso += `${resultado.aviso ? ' ' : ''}Existem estudos extras de um cronograma anterior. Seus registros foram preservados.`;

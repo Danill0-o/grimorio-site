@@ -2,7 +2,8 @@
 (function () {
     'use strict';
     let sequencia = 0;
-    function abrir({ titulo, mensagem, confirmar = 'Confirmar', acao, alternativa, informativo = false }) {
+    function abrir({ titulo, mensagem, confirmar = 'Confirmar', acao, alternativa, informativo = false,
+        cancelar: rotuloCancelar = 'Cancelar', aoCancelar }) {
         const existente = document.querySelector('dialog.dialogo-site[open]');
         if (existente) { existente.querySelector('button')?.focus(); return Promise.resolve(false); }
         const anterior = document.activeElement;
@@ -15,7 +16,7 @@
         const p = document.createElement('p'); p.id = id + '-mensagem'; p.textContent = mensagem;
         const erro = document.createElement('p'); erro.className = 'dialogo-site-erro'; erro.setAttribute('role', 'alert');
         const acoes = document.createElement('div'); acoes.className = 'dialogo-site-acoes';
-        const cancelar = document.createElement('button'); cancelar.type = 'button'; cancelar.textContent = informativo ? 'Entendi' : 'Cancelar'; cancelar.dataset.cancelar = '';
+        const cancelar = document.createElement('button'); cancelar.type = 'button'; cancelar.textContent = informativo ? 'Entendi' : rotuloCancelar; cancelar.dataset.cancelar = '';
         acoes.append(cancelar);
         dialogo.append(h, p, erro, acoes); document.body.append(dialogo);
         let ocupado = false, resultado = false;
@@ -37,7 +38,11 @@
             const b = document.createElement('button'); b.type = 'button'; b.textContent = confirmar; b.dataset.confirmar = '';
             b.addEventListener('click', () => executar(acao)); acoes.append(b);
         }
-        cancelar.addEventListener('click', () => { if (!ocupado) dialogo.close(); });
+        cancelar.addEventListener('click', () => {
+            if (ocupado) return;
+            if (aoCancelar) executar(aoCancelar);
+            else dialogo.close();
+        });
         dialogo.addEventListener('cancel', e => { if (ocupado) e.preventDefault(); });
         const fechou = new Promise(resolve => dialogo.addEventListener('close', () => {
             dialogo.remove(); if (anterior?.isConnected) anterior.focus({ preventScroll: true }); resolve(resultado);

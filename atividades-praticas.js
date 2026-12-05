@@ -2,11 +2,11 @@
 (function () {
     'use strict';
 
-    const tipos = Object.freeze(['redacao', 'discursiva', 'estudo-caso', 'peca', 'sentenca', 'parecer', 'simulado', 'taf', 'outra']);
+    const tipos = Object.freeze(['redacao', 'discursiva', 'estudo-caso', 'peca', 'sentenca', 'parecer', 'simulado', 'taf', 'conversacao', 'imersao-guiada', 'vocabulario', 'projeto-pratico', 'exercicios', 'outra']);
     const diasSemana = Object.freeze(['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sab']);
     const periodicidades = Object.freeze(['semanal', 'quinzenal', 'mensal']);
     const modosInicio = Object.freeze(['inicio', 'data', 'estagio']);
-    const camposAtividade = ['atividadeId', 'projetoId', 'nome', 'tipo', 'duracaoPlanejadaSegundos', 'importanciaProva', 'agendamento', 'presetXpId', 'perfilXp', 'pesoProva', 'duracaoModo', 'incluirNaCarga'];
+    const camposAtividade = ['atividadeId', 'projetoId', 'nome', 'tipo', 'duracaoPlanejadaSegundos', 'importanciaProva', 'agendamento', 'presetXpId', 'perfilXp', 'pesoProva', 'duracaoModo', 'incluirNaCarga', 'questoesDiscursivas'];
     const camposAtividadeObrigatorios = ['atividadeId', 'projetoId', 'nome', 'tipo', 'duracaoPlanejadaSegundos', 'importanciaProva'];
     const camposMissao = ['versao', 'missaoId', 'atividadeId', 'projetoId', 'dataPrevista', 'duracaoPlanejadaSegundos'];
     const camposConclusao = ['versao', 'conclusaoId', 'missaoId', 'atividadeId', 'projetoId', 'registradoEm'];
@@ -139,6 +139,17 @@
         if (xp.presetXpId != null && xp.perfilXp != null) falhar('escolha preset ou perfil proporcional');
         return xp;
     }
+    function calcularPontosDiscursivas(quantidade, pontosPorQuestao) {
+        if (!Number.isSafeInteger(quantidade) || quantidade < 1
+            || !Number.isFinite(pontosPorQuestao) || pontosPorQuestao < 0) falhar('pontuação das discursivas inválida');
+        // Multiplicar na escala decimal evita resíduo binário em casos como 3 × 0,1.
+        const [decimal, expoente = '0'] = String(pontosPorQuestao).split('e');
+        const [inteiro, fracao = ''] = decimal.split('.');
+        const digitos = BigInt(inteiro + fracao) * BigInt(quantidade);
+        const total = Number(`${digitos}e${Number(expoente) - fracao.length}`);
+        if (total > Number.MAX_SAFE_INTEGER) falhar('pontuação das discursivas excede o limite');
+        return total;
+    }
     function normalizarAtividade(dados) {
         regrasDoTipo(dados.tipo);
         if (typeof dados.nome !== 'string' || !dados.nome.trim()) falhar('nome obrigatório');
@@ -149,6 +160,14 @@
         if (Object.hasOwn(dados,'pesoProva')) {
             if (dados.pesoProva !== null && (!Number.isFinite(dados.pesoProva) || dados.pesoProva < 0 || dados.pesoProva > Number.MAX_SAFE_INTEGER)) falhar('peso da prova inválido');
             extras.pesoProva = dados.pesoProva;
+        }
+        if (dados.questoesDiscursivas != null) {
+            campos(dados.questoesDiscursivas, ['quantidade', 'pontosPorQuestao']);
+            const { quantidade, pontosPorQuestao } = dados.questoesDiscursivas;
+            const pontos = calcularPontosDiscursivas(quantidade, pontosPorQuestao);
+            if (dados.tipo !== 'discursiva' || dados.pesoProva !== pontos
+                || (dados.importanciaProva != null && dados.importanciaProva.pontos !== pontos)) falhar('pontuação das discursivas divergente');
+            extras.questoesDiscursivas = { quantidade, pontosPorQuestao };
         }
         if (Object.hasOwn(dados,'duracaoModo')) {
             if (!['manual','referencia'].includes(dados.duracaoModo)) falhar('modo de duração inválido');
@@ -826,7 +845,7 @@
             limiteRevisoesSegundos: Number(baseRevisoes * 11n / 80n), dias };
     }
 
-    window.AtividadesPraticas = Object.freeze({ tipos, diasSemana, periodicidades, modosInicio, regrasDoTipo,
+    window.AtividadesPraticas = Object.freeze({ tipos, diasSemana, periodicidades, modosInicio, regrasDoTipo, calcularPontosDiscursivas,
         validarAgendamento, criarAtividade, validarAtividade, criarMissao, validarMissao, criarConclusao,
         criarSessao, criarAvaliacao, validarAvaliacao: normalizarAvaliacao, validarSessao: normalizarSessao,
         validarConclusao: normalizarConclusao, projetarAtividade, resolverInicioPlanejado, gerarMissoesAtividade,

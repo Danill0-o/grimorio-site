@@ -2,7 +2,20 @@
 (function () {
     'use strict';
     const tipos = { peca: 'Peça prática (cadastro existente)', redacao: 'Redação', discursiva: 'Questões discursivas', 'estudo-caso': 'Estudo de caso',
-        sentenca: 'Sentença', parecer: 'Parecer', simulado: 'Simulado', taf: 'TAF', outra: 'Outra atividade prática' };
+        sentenca: 'Sentença', parecer: 'Parecer', simulado: 'Simulado', taf: 'TAF',
+        conversacao: 'Conversação / Tutoria', 'imersao-guiada': 'Imersão guiada', vocabulario: 'Revisão de vocabulário / Flashcards',
+        'projeto-pratico': 'Projeto prático / Laboratório', exercicios: 'Lista de exercícios', outra: 'Outra atividade prática' };
+    const TIPOS_POR_MODO = {
+        concurso: ['redacao', 'discursiva', 'estudo-caso', 'sentenca', 'parecer', 'simulado', 'taf', 'outra'],
+        idioma: ['conversacao', 'imersao-guiada', 'vocabulario', 'redacao', 'simulado', 'outra'],
+        'materia-unica': ['projeto-pratico', 'exercicios', 'simulado', 'outra']
+    };
+    const ROTULOS_POR_MODO = {
+        idioma: { redacao: 'Redação / Diário', simulado: 'Simulado de proficiência' },
+        'materia-unica': { simulado: 'Simulado / Avaliação' }
+    };
+    const eTipoTempo = tipo => Boolean(window.PraticasProgressao?.eTipoTempo?.(tipo));
+    const eTipoRegraPropria = tipo => ['taf', 'simulado'].includes(tipo) || eTipoTempo(tipo);
     const presetsPadraoPorTipo = { redacao: 'redacao-dissertativa-v2', discursiva: 'discursiva-curta-v2', 'estudo-caso': 'estudo-caso-parecer-v2',
         parecer: 'estudo-caso-parecer-v2', peca: 'peca-pratica-v2', sentenca: 'peca-pratica-v2' };
     const nomesPeriodicidade = { semanal: 'Semanal', quinzenal: 'Quinzenal (14 dias)', mensal: 'Mensal (28 dias)' };
@@ -86,18 +99,65 @@
         const blocosPorDia = Number(el('blocos-por-dia')?.value) || Number(dados?.blocosPorDia ?? dados?.materiasPorDia) || 1;
         return { minutosPorDia, blocosPorDia };
     }
+    function obterTipoProjetoAtual() {
+        const marcado = document.querySelector('input[name="wizard-tipo-projeto"]:checked')?.value;
+        if (marcado) return marcado;
+        const rascunho = lerJsonProjeto('wizardProjeto', null);
+        if (rascunho?.tipoProjeto) return rascunho.tipoProjeto;
+        return window.ProjetosModo?.obterTipoProjeto(lerJsonProjeto('dadosExame', null)) || 'concurso';
+    }
+    function rotuloTipo(tipo, modo = obterTipoProjetoAtual()) {
+        return ROTULOS_POR_MODO[modo]?.[tipo] || tipos[tipo] || 'Atividade prática';
+    }
+    function popularTiposSelect(tipoGarantido = null) {
+        const select = el('pratica-tipo');
+        if (!select) return;
+        const modo = obterTipoProjetoAtual();
+        const atual = tipoGarantido !== null ? tipoGarantido : select.value;
+        const permitidos = [...(TIPOS_POR_MODO[modo] || TIPOS_POR_MODO.concurso)];
+        if (tipoGarantido && tipos[tipoGarantido] && !permitidos.includes(tipoGarantido)) {
+            permitidos.push(tipoGarantido);
+        }
+        const escolha = texto('option', 'Escolha a atividade');
+        escolha.value = '';
+        escolha.disabled = true;
+        select.replaceChildren(escolha, ...permitidos.map(valor => {
+            const opcao = texto('option', rotuloTipo(valor, modo));
+            opcao.value = valor;
+            return opcao;
+        }));
+        select.value = permitidos.includes(atual) ? atual : '';
+    }
+    function atualizarAvisoModoPraticas() {
+        const aviso = el('praticas-aviso');
+        if (!aviso) return;
+        const modo = obterTipoProjetoAtual();
+        aviso.textContent = modo === 'concurso'
+            ? 'Planeje treinos como redações, simulados e testes físicos (TAF).'
+            : modo === 'idioma'
+                ? 'Planeje treinos complementares como conversação, imersão guiada, flashcards ou simulados de proficiência.'
+                : 'Planeje treinos complementares como projetos práticos, listas de exercícios ou simulados.';
+    }
     function obterMateriasProjeto() {
+        if (obterTipoProjetoAtual() !== 'concurso' && window.WizardModo?.obterMateriasPrevistas) {
+            const previstas = window.WizardModo.obterMateriasPrevistas();
+            if (previstas.length) return previstas;
+        }
         const linhas = [...(el('table-body')?.querySelectorAll('tr') || [])];
         if (linhas.length) {
             return linhas.map(linha => {
                 const celulas = linha.querySelectorAll('td');
-                const afTexto = celulas[4]?.textContent || 'Média';
-                const afinidade = afTexto === 'Baixa' ? 0.5 : afTexto === 'Alta' ? 1.5 : 1.0;
+                const inputQ = linha.querySelector('.materia-inline-questoes');
+                const inputP = linha.querySelector('.materia-inline-peso');
+                const selectAf = linha.querySelector('.materia-inline-afinidade');
+                const nomeEl = linha.querySelector('.materia-nome-texto');
+                const afTexto = celulas[4]?.textContent?.trim() || 'Média';
+                const afinidade = selectAf ? (Number(selectAf.value) || 1.0) : (afTexto === 'Baixa' ? 0.5 : afTexto === 'Alta' ? 1.5 : 1.0);
                 return {
                     projetoMateriaId: linha.dataset.projetoMateriaId || '',
-                    Materia: celulas[1]?.textContent?.trim() || '',
-                    Nquestoes: Number(celulas[2]?.textContent) || 0,
-                    peso: Number(celulas[3]?.textContent) || 1,
+                    Materia: (nomeEl?.textContent || celulas[1]?.textContent || '').trim(),
+                    Nquestoes: Number(inputQ ? inputQ.value : celulas[2]?.textContent) || 0,
+                    peso: Number(inputP ? inputP.value : celulas[3]?.textContent) || 1,
                     afinidade
                 };
             }).filter(m => m.projetoMateriaId && m.Materia);
@@ -222,9 +282,14 @@
         }
     }
     function atualizarAgendamentoUI() {
-        const taf = el('pratica-tipo').value === 'taf';
-        el('pratica-periodicidade').querySelector('[value="automatica"]').disabled = taf;
-        if (taf && el('pratica-periodicidade').value === 'automatica') el('pratica-periodicidade').value = '';
+        const naoConcurso = obterTipoProjetoAtual() !== 'concurso';
+        const semAutomatica = el('pratica-tipo').value === 'taf' || naoConcurso;
+        const opcaoAutomatica = el('pratica-periodicidade').querySelector('[value="automatica"]');
+        if (opcaoAutomatica) {
+            opcaoAutomatica.disabled = semAutomatica;
+            opcaoAutomatica.hidden = naoConcurso;
+        }
+        if (semAutomatica && el('pratica-periodicidade').value === 'automatica') el('pratica-periodicidade').value = '';
         const periodicidade = el('pratica-periodicidade')?.value || '', automatico = periodicidade === 'automatica';
         if (automatico && modoAnterior !== periodicidade) {
             el('pratica-duracao-referencia').checked = el('pratica-tipo').value !== 'simulado';
@@ -237,13 +302,8 @@
         el('pratica-dias-semana').closest('.pratica-dias-bloco').hidden = automatico;
         el('pratica-total-grupo').hidden = automatico;
         el('pratica-total').disabled = ocupado || !leituraValida || automatico;
-        el('pratica-pontos').required = automatico;
-        if (el('pratica-importancia-ajuda')) {
-            el('pratica-importancia-ajuda').hidden = false;
-            el('pratica-importancia-ajuda').textContent = automatico
-                ? 'Obrigatório na frequência automática: informe os pontos desta atividade na prova para calcularmos quantas vezes agendá-la.'
-                : 'Opcional na frequência manual: informe quantos pontos esta atividade vale e o total da prova para receber sugestões de frequência.';
-        }
+        el('pratica-pontos').required = automatico && !el('pratica-pontos').readOnly;
+        el('pratica-importancia-ajuda').hidden = automatico;
         const agendamentoAtivo = Boolean(periodicidade);
         const modoInicio = el('pratica-inicio-modo')?.value || 'inicio';
         const { dataInicio, dataFinal } = obterDatasProjeto();
@@ -275,9 +335,10 @@
             : valor ? {presetXpId:valor} : {})};
     }
     function atualizarDuracaoReferencia() {
-        const check = el('pratica-duracao-referencia'), input = el('pratica-duracao'), taf = el('pratica-tipo').value === 'taf';
-        check.disabled = ocupado || !leituraValida || taf;
-        if (taf) check.checked = false;
+        const check = el('pratica-duracao-referencia'), input = el('pratica-duracao'), tipoAtual = el('pratica-tipo').value;
+        const taf = tipoAtual === 'taf', semReferencia = eTipoRegraPropria(tipoAtual);
+        check.disabled = ocupado || !leituraValida || semReferencia;
+        if (semReferencia) check.checked = false;
         if (check.checked && !referenciaAnterior) duracaoManualAnterior = input.value;
         if (!check.checked && referenciaAnterior) input.value = duracaoManualAnterior;
         referenciaAnterior = check.checked;
@@ -285,7 +346,9 @@
         if (!check.checked) {
             el('pratica-duracao-ajuda').textContent = taf
                 ? 'O TAF é externo à carga de estudo. A estimativa é opcional e não ativa cronômetro.'
-                : 'Informe sua estimativa.';
+                : eTipoTempo(tipoAtual)
+                    ? 'Informe a duração planejada. Esta prática concede 1 XP por minuto registrado ao concluir.'
+                    : 'Informe sua estimativa.';
             return;
         }
         try {
@@ -295,7 +358,8 @@
     }
     function atualizarPresetUI() {
         const select = el('pratica-preset-xp');
-        const semRegra = ['taf','simulado'].includes(el('pratica-tipo').value);
+        const tipoAtual = el('pratica-tipo').value;
+        const semRegra = eTipoRegraPropria(tipoAtual);
         if (semRegra) select.value = '';
         select.disabled = ocupado || !leituraValida || semRegra;
         const personalizado = ['linhas','tempo-ideal'].includes(select.value);
@@ -309,7 +373,8 @@
             : select.value ? window.PraticasProgressao.obterPreset(select.value) : null; } catch (_) {}
         el('pratica-preset-xp-ajuda').textContent = p
             ? p.extensao + '. Escolha a referência que melhor corresponde à atividade.'
-            : el('pratica-tipo').value === 'taf' ? 'Registre o tempo após o treinamento.'
+            : tipoAtual === 'taf' ? 'Registre o tempo após o treinamento.'
+            : eTipoTempo(tipoAtual) ? 'Conclua a atividade para receber 1 XP por minuto registrado.'
             : semRegra ? 'Informe abaixo a duração da prova que deseja simular.'
             : 'Escolha um tamanho ou modelo de atividade ou informe o tempo estimado.';
         const rotuloReferencia = el('pratica-duracao-referencia-rotulo');
@@ -326,22 +391,49 @@
             ? {versao:2,base:'linhas',linhas:Number(el('pratica-xp-linhas').value)}
             : {versao:2,base:'tempo-ideal',tempoIdealSegundos:Math.round(Number(el('pratica-xp-tempo').value)*60)};
     }
+    function lerQuestoesDiscursivas() {
+        const quantidade = el('pratica-discursivas-quantidade').valueAsNumber;
+        const pontosPorQuestao = el('pratica-discursivas-pontos').valueAsNumber;
+        return { quantidade, pontosPorQuestao };
+    }
+    function atualizarPontuacaoDiscursivas(visivel) {
+        const grupo = el('pratica-discursivas');
+        grupo.hidden = !visivel;
+        for (const campo of grupo.querySelectorAll('input')) campo.disabled = !visivel;
+        const pontos = el('pratica-pontos');
+        const atividade = edicao?.atividade;
+        const legado = visivel && atividade?.tipo === 'discursiva' && !atividade.questoesDiscursivas;
+        const preenchida = visivel && [...grupo.querySelectorAll('input')].some(c => c.value !== '' || c.validity.badInput);
+        const somenteLeitura = visivel && (!legado || preenchida);
+        if (pontos.readOnly && !somenteLeitura) {
+            pontos.value = legado ? atividade.pesoProva ?? atividade.importanciaProva?.pontos ?? '' : '';
+        }
+        pontos.readOnly = somenteLeitura;
+        if (somenteLeitura) {
+            const { quantidade, pontosPorQuestao } = lerQuestoesDiscursivas();
+            try { pontos.value = window.AtividadesPraticas.calcularPontosDiscursivas(quantidade, pontosPorQuestao); }
+            catch (_) { pontos.value = ''; }
+        }
+    }
     function atualizarTipo() {
         const tipoEscolhido=el('pratica-tipo').value;
         const anterior = tipoAnterior;
         const mudouTipo = tipoEscolhido !== anterior;
         tipoAnterior = tipoEscolhido;
         const nomeLivre=tipoEscolhido==='outra';
+        const regraPropria = eTipoRegraPropria(tipoEscolhido);
         el('pratica-detalhes').hidden=!tipoEscolhido;
         el('pratica-nome-grupo').hidden=!nomeLivre;
         el('pratica-nome').required=nomeLivre;
         el('pratica-nome').disabled=!nomeLivre;
         el('pratica-salvar').hidden=!tipoEscolhido;
-        el('pratica-preset-xp').closest('label').hidden=['taf','simulado'].includes(tipoEscolhido);
-        el('pratica-duracao-referencia').closest('label').hidden=['taf','simulado'].includes(tipoEscolhido);
-        el('pratica-pontos').closest('fieldset').hidden=tipoEscolhido==='taf';
-        if(tipoEscolhido==='taf') { el('pratica-pontos').value=''; el('pratica-total').value=''; }
-        if(tipoEscolhido==='simulado') { el('pratica-duracao-referencia').checked=false; }
+        el('pratica-preset-xp').closest('label').hidden=regraPropria;
+        el('pratica-duracao-referencia').closest('label').hidden=regraPropria;
+        const ocultarProva = tipoEscolhido === 'taf' || obterTipoProjetoAtual() !== 'concurso';
+        el('pratica-pontos').closest('fieldset').hidden = ocultarProva;
+        atualizarPontuacaoDiscursivas(!ocultarProva && tipoEscolhido === 'discursiva');
+        if (ocultarProva) { el('pratica-pontos').value = ''; el('pratica-total').value = ''; }
+        if (regraPropria) { el('pratica-duracao-referencia').checked = false; }
         if (mudouTipo) {
             const presetPadrao = presetsPadraoPorTipo[tipoEscolhido];
             if (presetPadrao) {
@@ -352,6 +444,9 @@
                 el('pratica-duracao-referencia').checked = true;
                 el('pratica-duracao').value = '';
                 duracaoManualAnterior = '';
+            } else if (eTipoTempo(tipoEscolhido)) {
+                el('pratica-preset-xp').value = '';
+                el('pratica-duracao-referencia').checked = false;
             }
         }
 
@@ -364,8 +459,8 @@
         const cargaGrupo = el('pratica-incluir-carga-grupo');
         const cargaCheck = el('pratica-incluir-carga');
         if (cargaGrupo && cargaCheck) {
-            cargaGrupo.hidden = taf;
-            cargaCheck.disabled = ocupado || !leituraValida || taf;
+            cargaGrupo.hidden = !tipoEscolhido || taf;
+            cargaCheck.disabled = ocupado || !leituraValida || cargaGrupo.hidden;
             if (taf) {
                 cargaCheck.checked = false;
             } else if (mudouTipo && anterior === 'taf') {
@@ -404,7 +499,7 @@
         const externa = atividade.tipo === 'taf'
             || atividade.incluirNaCarga === false
             || (atividade.incluirNaCarga === undefined && !incluirNaCargaPadraoProjeto());
-        return `${tipos[atividade.tipo]} · ${duracaoTexto(atividade.duracaoPlanejadaSegundos)}${externa ? ' · Externo à carga de estudo' : ''}`
+        return `${rotuloTipo(atividade.tipo)} · ${duracaoTexto(atividade.duracaoPlanejadaSegundos)}${externa ? ' · Externo à carga de estudo' : ''}`
             + (importancia ? ` · ${importancia.pontos.toLocaleString('pt-BR')} / ${importancia.total.toLocaleString('pt-BR')} pontos na prova` : '')
             + textoAgendamento(atividade);
     }
@@ -533,11 +628,10 @@
         edicao = registro;
         novoId = registro ? null : `atividade-${window.crypto.randomUUID()}`;
         const a = registro?.atividade;
-        if(a?.tipo!=='peca') el('pratica-tipo').querySelector('[value=peca]')?.remove();
         const ag = a?.agendamento || null;
         el('pratica-form').reset();
+        popularTiposSelect(a?.tipo || '');
         el('pratica-nome').value = a?.nome || '';
-        if (a?.tipo === 'peca' && !el('pratica-tipo').querySelector('[value=peca]')) { const legada=texto('option','Peça prática (cadastro existente)'); legada.value='peca'; el('pratica-tipo').append(legada); }
         el('pratica-tipo').value = a?.tipo || '';
         tipoAnterior = el('pratica-tipo').value;
         if (a?.presetXpId && ![...el('pratica-preset-xp').options].some(o=>o.value===a.presetXpId)) {
@@ -551,6 +645,9 @@
             el('pratica-xp-tempo').value = a.perfilXp.tempoIdealSegundos ? a.perfilXp.tempoIdealSegundos/60 : '';
         }
         el('pratica-duracao').value = a?.duracaoPlanejadaSegundos == null ? '' : String(a.duracaoPlanejadaSegundos / 60);
+        el('pratica-discursivas-quantidade').value = a?.questoesDiscursivas?.quantidade ?? '';
+        el('pratica-discursivas-pontos').value = a?.questoesDiscursivas?.pontosPorQuestao ?? '';
+        el('pratica-pontos').readOnly = false;
         el('pratica-pontos').value = a?.pesoProva ?? a?.importanciaProva?.pontos ?? '';
         el('pratica-total').value = a?.importanciaProva?.total ?? '';
         el('pratica-periodicidade').value = ag?.modo === 'automatico' ? 'automatica' : ag?.periodicidade || '';
@@ -611,9 +708,15 @@
         sugestao.hidden = true;
         const tipo = el('pratica-tipo').value;
         const pontos = el('pratica-pontos');
-        const diaRotina = obterDiasRotina()[0];
         if (el('pratica-editor').hidden || !leituraValida || !tipo || tipo === 'taf'
-            || pontos.value === '' || !pontos.validity.valid || !diaRotina || !obterMateriasProjeto().length) return;
+            || pontos.value === '' || !pontos.validity.valid) return;
+        const diasRotina = obterDiasRotina();
+        const materias = obterMateriasProjeto();
+        const automatico = el('pratica-periodicidade').value === 'automatica';
+        const total = el('pratica-total');
+        if (!diasRotina.length || (automatico && !materias.length)) return;
+        if (!automatico && (!total.validity.valid || !(total.valueAsNumber > 0)
+            || pontos.valueAsNumber > total.valueAsNumber)) return;
         const duracao = Number(el('pratica-duracao').value) * 60;
         const segundos = Math.round(duracao);
         if (!Number.isSafeInteger(segundos) || segundos <= 0 || Math.abs(duracao - segundos) > 1e-7) return;
@@ -621,19 +724,38 @@
         if (!inicio) return;
         const atividadeId = edicao?.atividade.atividadeId || novoId;
         try {
-            // A referência de frequência depende da janela ativa e do peso, mesmo sem dias manuais escolhidos.
             const atividade = window.AtividadesPraticas.criarAtividade({
                 projetoId, atividadeId, tipo, nome: tipos[tipo] || 'Atividade prática',
                 pesoProva: Number(pontos.value), duracaoPlanejadaSegundos: segundos,
-                agendamento: { periodicidade: 'semanal', diasSemana: [diaRotina], inicio }
+                agendamento: automatico
+                    ? { periodicidade: 'semanal', diasSemana: [diasRotina[0]], inicio }
+                    : { modo: 'automatico', inicio }
             });
-            const atividades = Object.values(estado.atividades)
-                .filter(r => !r.removida && r.atividade.atividadeId !== atividadeId).map(r => r.atividade);
-            const resultado = calcularPreviaCapacidadeAtual([...atividades, atividade]);
-            const quantidade = resultado?.previa?.atividades.find(a => a.atividadeId === atividadeId)?.recomendacao?.quantidade;
+            let quantidade;
+            if (automatico) {
+                const atividades = Object.values(estado.atividades)
+                    .filter(r => !r.removida && r.atividade.atividadeId !== atividadeId).map(r => r.atividade);
+                const resultado = calcularPreviaCapacidadeAtual([...atividades, atividade]);
+                quantidade = resultado?.previa?.atividades.find(a => a.atividadeId === atividadeId)?.recomendacao?.quantidade;
+            } else {
+                const { dataInicio, dataFinal } = obterDatasProjeto();
+                const { minutosPorDia, blocosPorDia } = obterMinutosEBlocosRotina();
+                const planoTeoricoBase = inicio.modo === 'estagio'
+                    ? gerarPlanoTeoricoBaseEmMemoria(dataInicio, dataFinal, diasRotina, minutosPorDia, blocosPorDia, materias)
+                    : undefined;
+                // O total informado serve apenas para a sugestão no formulário.
+                const resultado = window.AtividadesPraticas.gerarMissoesAtividade({
+                    atividade,
+                    dataInicio, dataFinal, diasRotina, planoTeoricoBase,
+                    disponibilidadeDiariaSegundos: Math.round(minutosPorDia * 60),
+                    pesoRelativo: pontos.valueAsNumber / total.valueAsNumber
+                });
+                quantidade = resultado.recomendacao?.quantidade;
+            }
             if (quantidade == null) return;
             const destaque = sugestao.querySelector('strong');
-            if (destaque.textContent !== String(quantidade)) destaque.textContent = quantidade;
+            const treinos = `${quantidade} ${quantidade === 1 ? 'treino' : 'treinos'}`;
+            if (destaque.textContent !== treinos) destaque.textContent = treinos;
             sugestao.hidden = false;
         } catch (_) {
             // A sugestão fica indisponível enquanto os dados do rascunho forem insuficientes.
@@ -655,7 +777,7 @@
             }
         }
         const tipo = el('pratica-tipo').value;
-        const nome = tipo === 'outra' ? el('pratica-nome').value.trim() : (tipos[tipo] || edicao?.atividade.nome);
+        const nome = tipo === 'outra' ? el('pratica-nome').value.trim() : (rotuloTipo(tipo) || edicao?.atividade.nome);
         if (!tipo) return mensagem('Escolha a atividade.',el('pratica-tipo'));
         if (!nome) return mensagem('Informe o nome da atividade.', el('pratica-nome'));
         const valor = el('pratica-duracao').value;
@@ -668,6 +790,17 @@
             duracaoPlanejadaSegundos = inteiro;
         } else if (tipo !== 'taf') return mensagem('Informe a duração planejada.', el('pratica-duracao'));
         const pontos = el('pratica-pontos').value, total = el('pratica-total').value;
+        let questoesDiscursivas;
+        if (!el('pratica-discursivas').hidden && el('pratica-pontos').readOnly) {
+            const quantidade = el('pratica-discursivas-quantidade');
+            const porQuestao = el('pratica-discursivas-pontos');
+            if (automatico || quantidade.value !== '' || porQuestao.value !== '') {
+                if (quantidade.value === '') return mensagem('Informe o número de questões.', quantidade);
+                if (porQuestao.value === '') return mensagem('Informe os pontos por questão.', porQuestao);
+                if (pontos === '') return mensagem('Confira a pontuação total das questões.', porQuestao);
+                questoesDiscursivas = lerQuestoesDiscursivas();
+            }
+        }
         let importanciaProva = null;
         if (automatico) {
             if (pontos === '' || !Number.isFinite(Number(pontos)) || Number(pontos)<0) return mensagem('Informe a pontuação máxima dessa atividade na prova.',el('pratica-pontos'));
@@ -709,6 +842,7 @@
             tipo,
             duracaoPlanejadaSegundos,
             importanciaProva,
+            ...(questoesDiscursivas ? { questoesDiscursivas } : edicao?.atividade?.questoesDiscursivas ? { questoesDiscursivas: null } : {}),
             ...(tipo !== 'taf' ? { incluirNaCarga } : (edicao?.atividade?.incluirNaCarga !== undefined ? { incluirNaCarga: false } : {})),
             ...(pontos !== '' ? {pesoProva:Number(pontos)} : edicao?.atividade?.pesoProva !== undefined ? {pesoProva:null} : {}),
             ...(referencia ? {duracaoModo:'referencia'} : edicao?.atividade?.duracaoModo ? {duracaoModo:'manual'} : {}),
@@ -834,10 +968,7 @@
     document.addEventListener('DOMContentLoaded', async () => {
         if (!el('praticas-cadastro') || !window.ProjetosStore?.temAtual()) return;
         projetoId = window.ProjetosStore.idAtual();
-        const escolha=texto('option','Escolha a atividade'); escolha.value=''; escolha.disabled=true;
-        el('pratica-tipo').replaceChildren(escolha,...Object.entries(tipos).filter(([valor]) => valor !== 'peca').map(([valor, rotulo]) => {
-            const opcao = texto('option', rotulo); opcao.value = valor; return opcao;
-        }));
+        popularTiposSelect('');
         const semPreset = texto('option', 'Escolha uma referência (opcional)'); semPreset.value = '';
         el('pratica-preset-xp').replaceChildren(semPreset, ...window.PraticasProgressao.listarPresets().map(p => {
             const opcao = texto('option', `${p.nome} · ${p.extensao}`); opcao.value = p.presetId; return opcao;
@@ -891,6 +1022,15 @@
             atualizarTipo();
         });
         window.addEventListener('catalogo:atualizado', () => { if (leituraValida && !ocupado) renderizar(); });
+        window.addEventListener('wizard:modo-alterado', () => {
+            atualizarAvisoModoPraticas();
+            popularTiposSelect(edicao?.atividade?.tipo || null);
+            if (leituraValida && !ocupado) {
+                atualizarTipo();
+                renderizarBotoesMateriasEstagio();
+            }
+        });
+        atualizarAvisoModoPraticas();
         window.addEventListener('storage', evento => { if (evento.key === `praticasProjetoV1:${projetoId}` || evento.key === null) carregar(); });
         window.addEventListener('focus', () => { if (!ocupado) carregar(); });
         try { if (window.BackupLocal?.pronta) await window.BackupLocal.pronta; carregar(); }

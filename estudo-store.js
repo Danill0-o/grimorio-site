@@ -139,6 +139,71 @@
         return new Map([...ids].map(id => [id, historico.get(id) || projetarDominio(id)]));
     }
 
+    const NOMES_SUBFRENTES_PADRAO = Object.freeze({
+        escuta: 'Escuta',
+        leitura: 'Leitura',
+        fala: 'Fala',
+        escrita: 'Escrita'
+    });
+
+    function nomeSubfrente(subfrenteId, nomeExibicao = '') {
+        if (!subfrenteId) return null;
+        if (Object.hasOwn(NOMES_SUBFRENTES_PADRAO, subfrenteId)) return NOMES_SUBFRENTES_PADRAO[subfrenteId];
+        const limpo = String(nomeExibicao || '').trim();
+        return limpo || subfrenteId;
+    }
+
+    // Desdobramento estritamente consultivo por subfrente dentro do domínio de cada matéria global.
+    // Não cria XP separado nem nível próprio; respeita reinícios de domínio.
+    function listarSubfrentesDominio() {
+        const porGlobal = new Map();
+        listarSessoesDominio().forEach(sessao => {
+            const participacao = window.MateriasStore.obterProjetoMateria(chaveMateria(sessao), sessao.projetoId);
+            const globalId = window.MateriasStore.resolverMateriaGlobal(participacao.materiaGlobalId).materiaGlobalId;
+            const subId = participacao.subfrenteId || null;
+            if (!porGlobal.has(globalId)) porGlobal.set(globalId, { totalSegundos: 0, temSubfrente: false, itens: new Map() });
+            const grupo = porGlobal.get(globalId);
+            const seg = Number(sessao.duracaoSegundos || 0);
+            grupo.totalSegundos += seg;
+            if (subId) grupo.temSubfrente = true;
+            const chave = subId || '__geral__';
+            if (!grupo.itens.has(chave)) {
+                grupo.itens.set(chave, {
+                    subfrenteId: subId,
+                    nome: subId ? nomeSubfrente(subId, participacao.nomeExibicao) : 'Geral',
+                    segundos: 0,
+                    quantidadeSessoes: 0
+                });
+            }
+            const item = grupo.itens.get(chave);
+            item.segundos += seg;
+            item.quantidadeSessoes++;
+        });
+
+        const resultado = new Map();
+        porGlobal.forEach((grupo, globalId) => {
+            if (!grupo.temSubfrente) return;
+            const itens = [...grupo.itens.values()]
+                .filter(item => item.segundos > 0)
+                .map(item => ({
+                    ...item,
+                    percentual: grupo.totalSegundos > 0 ? limitarPercentual((item.segundos / grupo.totalSegundos) * 100) : 0
+                }))
+                .sort((a, b) => {
+                    if (a.subfrenteId === null) return 1;
+                    if (b.subfrenteId === null) return -1;
+                    return b.segundos - a.segundos || a.nome.localeCompare(b.nome, 'pt-BR');
+                });
+            if (itens.length) resultado.set(globalId, itens);
+        });
+        return resultado;
+    }
+
+    function obterSubfrentesDominio(materiaGlobalId) {
+        const global = window.MateriasStore.resolverMateriaGlobal(materiaGlobalId);
+        return listarSubfrentesDominio().get(global.materiaGlobalId) || [];
+    }
+
     // Detalha o crédito diário já calculado; não muda sua origem nem o destino do excesso.
     function projetarProgressoBlocos(meta, blocos) {
         let credito = meta.pontosAplicadosSegundos;
@@ -234,10 +299,10 @@
             ? dados.datasReagendamento[a].localeCompare(dados.datasReagendamento[b])
             : numeroDoDia(a) - numeroDoDia(b));
         const diasDoPlano = new Set(dias);
-        // O volume é integral; cada registro quita somente a meta de seu próprio dia.
         const segundosPorDia = new Map();
-        const sequencial = dados?.replanejamento?.versao === 1;
-        const segundosNormais = new Map();
+        const replanejado = dados?.replanejamento?.versao === 1;
+        const sessoesHerdadas = new Set(replanejado ? dados.replanejamento.sessoesIds || [] : []);
+        const segundosHerdados = new Map();
         let calendarioPorData;
         let calendarioConsultado = false;
         function diaDaSessao(sessao) {
@@ -259,22 +324,24 @@
                     if (inicio && fim && inicio <= fim) calendarioPorData = calendario.mapear(dados, dias.length).porData;
                 }
             }
-            const dataLocal = `${String(inicioSessao.getFullYear()).padStart(4, '0')}-${String(inicioSessao.getMonth() + 1).padStart(2, '0')}-${String(inicioSessao.getDate()).padStart(2, '0')}`;
-            const dia = calendarioPorData?.[dataLocal];
+            const dataEstudo = sessao.dataEstudo || dataCivilLocal(inicioSessao);
+            const dia = calendarioPorData?.[dataEstudo];
             return diasDoPlano.has(dia) && !dia.startsWith('folga-') ? dia : null;
         }
         const pontosPorMateria = (Array.isArray(sessoesProjeto) ? sessoesProjeto : []).reduce((acc, sessao) => {
-            if (sequencial && sessao.projetoId !== dados.projetoId) return acc;
+            if (replanejado && sessao.projetoId !== dados.projetoId) return acc;
             const chave = chaveMateria(sessao);
             if (!sessaoEstudoElegivel(sessao)) return acc;
             if (!chave) return acc;
             if (!acc[chave]) acc[chave] = { nome: sessao.materia, segundos: 0 };
             const segundos = Math.max(0, Math.round(Number(sessao.duracaoSegundos) || 0));
             acc[chave].segundos += segundos;
-            if (!sessao.blocoExtraId && (!dados?.projetoId || sessao.projetoId === dados.projetoId)) {
-                segundosNormais.set(chave, (segundosNormais.get(chave) || 0) + segundos);
+            if (sessao.blocoExtraId) return acc;
+            if (sessoesHerdadas.has(sessao.id)) {
+                segundosHerdados.set(chave, (segundosHerdados.get(chave) || 0) + segundos);
+                return acc;
             }
-            const dia = sessao.blocoExtraId ? null : diaDaSessao(sessao);
+            const dia = diaDaSessao(sessao);
             if (dia) {
                 if (!segundosPorDia.has(dia)) segundosPorDia.set(dia, new Map());
                 const materias = segundosPorDia.get(dia);
@@ -344,9 +411,12 @@
                 const necessarioAteSegundos = explicita ? necessarioAntesSegundos + (materiaDoDia[dia] || []).filter(b => chaveMateria(b) === chave).reduce((s,b) => s+b.metaSegundos,0) : Math.round(metaTotalSegundos * processadasAte / totalAparicoes);
                 segundosProcessados[chave] = necessarioAteSegundos;
                 const metaSegundos = necessarioAteSegundos - necessarioAntesSegundos;
-                const pontosAplicadosSegundos = Math.min(metaSegundos, sequencial
-                    ? Math.max(0, (segundosNormais.get(chave) || 0) - necessarioAntesSegundos)
-                    : segundosPorDia.get(dia)?.get(chave) || 0);
+                // O reaproveitamento do plano não é redistribuído quando o dia recebe estudo novo.
+                const saldoHerdado = segundosHerdados.get(chave) || 0;
+                const creditoHerdado = Math.min(metaSegundos, saldoHerdado);
+                if (creditoHerdado) segundosHerdados.set(chave, saldoHerdado - creditoHerdado);
+                const creditoDoDia = Math.min(metaSegundos - creditoHerdado, segundosPorDia.get(dia)?.get(chave) || 0);
+                const pontosAplicadosSegundos = creditoHerdado + creditoDoDia;
                 const faltamSegundos = Math.max(0, metaSegundos - pontosAplicadosSegundos);
                 aparicoesProcessadas[chave] = processadasAte;
                 return {
@@ -541,12 +611,21 @@
     }
 
     window.EstudoStore = {
+        projetarDominioPorTempo(segundos) {
+            return { ...projetarProgressao(segundos, LIMIARES_MATERIA), titulo: obterTituloDominio(segundos / 60) };
+        },
+        projetarProgressaoPorXp(segundosEquivalentes) {
+            return projetarProgressao(segundosEquivalentes, LIMIARES_GLOBAL);
+        },
         listarSessoes,
         listarSessoesDominio,
         listarDominioGlobal,
         obterProgressaoGlobal,
         obterDominioMateria,
         obterDominioMaterias,
+        listarSubfrentesDominio,
+        obterSubfrentesDominio,
+        nomeSubfrente,
         projetarProgressoBlocos,
         reiniciarDominio,
         registrarSessao,

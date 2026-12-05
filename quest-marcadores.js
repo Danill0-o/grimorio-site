@@ -1,16 +1,21 @@
 /* Projeção visual descartável: não grava fatos, alertas ou planejamento. */
 (function () {
     'use strict';
-    let pendente = false, ajuda, origem;
+    const rotuloDisponivel = 'atividade disponível';
+    let pendente = false, ajuda, origem, alvoDescricao;
     function situacao(missao, hoje) {
         if (!missao || missao.concluida || missao.removida) return null;
-        if (missao.dataPrevista === hoje) return 'atividade disponível';
-        if (missao.dataPrevista === window.CalendarioJornada.somarDias(hoje, 1)) return 'atividade próxima';
-        return null;
+        return missao.dataPrevista === hoje ? rotuloDisponivel : null;
     }
     function fecharAjuda() {
         if (ajuda?.matches(':popover-open')) ajuda.hidePopover();
-        origem?.removeAttribute('aria-describedby'); origem = null;
+        if (alvoDescricao) {
+            const ids = (alvoDescricao.getAttribute('aria-describedby') || '').split(/\s+/)
+                .filter(id => id && id !== ajuda.id);
+            if (ids.length) alvoDescricao.setAttribute('aria-describedby', ids.join(' '));
+            else alvoDescricao.removeAttribute('aria-describedby');
+        }
+        origem = alvoDescricao = null;
     }
     function mostrarAjuda(marcador) {
         fecharAjuda();
@@ -20,19 +25,25 @@
             ajuda.setAttribute('role', 'tooltip'); document.body.append(ajuda);
         }
         origem = marcador; ajuda.textContent = marcador.getAttribute('aria-label');
-        marcador.setAttribute('aria-describedby', ajuda.id); ajuda.showPopover();
+        alvoDescricao = marcador.parentElement?.matches('button, a[href]') ? marcador.parentElement : marcador;
+        const ids = alvoDescricao.getAttribute('aria-describedby');
+        alvoDescricao.setAttribute('aria-describedby', ids ? `${ids} ${ajuda.id}` : ajuda.id);
+        ajuda.showPopover();
         const r = marcador.getBoundingClientRect();
         ajuda.style.left = Math.max(8, Math.min(r.left, innerWidth - ajuda.offsetWidth - 8)) + 'px';
         ajuda.style.top = Math.max(8, r.bottom + ajuda.offsetHeight + 8 > innerHeight ? r.top - ajuda.offsetHeight - 8 : r.bottom + 8) + 'px';
     }
-    function criar(rotulo) {
+    function criar(rotulo, alvo) {
         const marcador = document.createElement('span'); marcador.className = 'quest-marcador';
-        marcador.tabIndex = 0; marcador.setAttribute('role', 'img');
+        marcador.setAttribute('role', 'img');
         marcador.setAttribute('aria-label', rotulo); marcador.title = rotulo;
         const imagem = document.createElement('img'); imagem.src = 'img/icons/quest-available.png';
         imagem.alt = ''; imagem.width = 32; imagem.height = 32; marcador.append(imagem);
         marcador.addEventListener('pointerenter', () => mostrarAjuda(marcador));
         marcador.addEventListener('pointerleave', () => { if (document.activeElement !== marcador) fecharAjuda(); });
+        // O ícone dentro de um controle nativo faz parte da área de acionamento.
+        if (alvo.matches('button, a[href]')) return marcador;
+        marcador.tabIndex = 0;
         marcador.addEventListener('focus', () => mostrarAjuda(marcador));
         marcador.addEventListener('blur', fecharAjuda);
         marcador.addEventListener('click', event => {
@@ -57,14 +68,14 @@
         } catch (_) { missoes = []; } // Retira alertas se não for possível confirmar sua elegibilidade.
         const hoje = window.CalendarioJornada.dataLocal();
         for (const alvo of document.querySelectorAll('[data-quest-missao], [data-quest-atividade], [data-quest-agregado]')) {
-            const elegiveis = missoes.filter(m => (!alvo.dataset.questMissao || m.missaoId === alvo.dataset.questMissao)
-                && (!alvo.dataset.questAtividade || m.atividadeId === alvo.dataset.questAtividade)).map(m => situacao(m, hoje));
-            const rotulo = elegiveis.includes('atividade disponível') ? 'atividade disponível' : elegiveis.includes('atividade próxima') ? 'atividade próxima' : null;
+            const temOcorrenciaDisponivel = missoes.some(m => (!alvo.dataset.questMissao || m.missaoId === alvo.dataset.questMissao)
+                && (!alvo.dataset.questAtividade || m.atividadeId === alvo.dataset.questAtividade) && situacao(m, hoje));
+            const rotulo = temOcorrenciaDisponivel ? rotuloDisponivel : null;
             const atual = [...alvo.children].find(n => n.classList.contains('quest-marcador'));
             if (atual?.getAttribute('aria-label') === rotulo) continue;
             if (atual === origem) fecharAjuda();
             atual?.remove();
-            if (rotulo) alvo.append(criar(rotulo));
+            if (rotulo) alvo.append(criar(rotulo, alvo));
         }
     }
     function agendar() { if (!pendente) { pendente = true; queueMicrotask(atualizar); } }
@@ -81,7 +92,16 @@
     });
     for (const evento of ['praticas:alteradas', 'projetos:alterados', 'reagendamento:alterado', 'storage', 'focus', 'pageshow']) window.addEventListener(evento, agendar);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) agendar(); });
-    document.addEventListener('click', event => { if (!event.target.closest('.quest-marcador')) fecharAjuda(); });
+    document.addEventListener('click', event => {
+        const marcador = event.target.closest('.quest-marcador');
+        if (!marcador || marcador.parentElement?.matches('button, a[href]')) fecharAjuda();
+    });
+    document.addEventListener('focusin', event => {
+        if (!event.target.matches('button, a[href]')) return;
+        const marcador = event.target.querySelector(':scope > .quest-marcador');
+        if (marcador) mostrarAjuda(marcador);
+    });
+    document.addEventListener('focusout', event => { if (event.target === origem?.parentElement) fecharAjuda(); });
     document.addEventListener('keydown', event => { if (event.key === 'Escape' && origem) { event.preventDefault(); event.stopImmediatePropagation(); fecharAjuda(); } }, true);
     window.addEventListener('scroll', fecharAjuda, { passive: true });
     window.addEventListener('resize', fecharAjuda);

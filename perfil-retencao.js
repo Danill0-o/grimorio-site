@@ -463,6 +463,29 @@
         }
     ]);
 
+    function avaliarMarcos(dados) {
+        const contexto = {...dados};
+        const marcosBase = CATALOGO_CONQUISTAS.filter(item => item.id !== 'platina_marcos');
+        const resultadosBase = marcosBase.map(item => [item.id, item.avaliar(contexto)]);
+        contexto.totalMarcosBase = marcosBase.length;
+        contexto.marcosBaseConcluidos = resultadosBase.filter(([, res]) => Boolean(res.ok)).length;
+        const mapaBase = new Map(resultadosBase);
+
+        return CATALOGO_CONQUISTAS.map(item => {
+            const res = mapaBase.get(item.id) || item.avaliar(contexto);
+            return {
+                id: item.id,
+                emblema: item.emblema,
+                categoria: item.categoria,
+                nome: item.nome,
+                tituloRecompensa: item.tituloRecompensa,
+                criterio: item.criterio,
+                desbloqueada: Boolean(res.ok),
+                progresso: res.progresso
+            };
+        });
+    }
+
     function calcular(entrada = {}) {
         const sessoes = Array.isArray(entrada.sessoes) ? entrada.sessoes : [];
         const materias = Array.isArray(entrada.materias) ? entrada.materias : [];
@@ -587,26 +610,7 @@
             totalMarcosBase: 0
         };
 
-        const marcosBase = CATALOGO_CONQUISTAS.filter(item => item.id !== 'platina_marcos');
-        const resultadosBase = marcosBase.map(item => [item.id, item.avaliar(contexto)]);
-        contexto.totalMarcosBase = marcosBase.length;
-        contexto.marcosBaseConcluidos = resultadosBase.filter(([, res]) => Boolean(res.ok)).length;
-        const mapaBase = new Map(resultadosBase);
-
-        const conquistas = CATALOGO_CONQUISTAS.map(item => {
-            const res = mapaBase.get(item.id) || item.avaliar(contexto);
-            return {
-                id: item.id,
-                emblema: item.emblema,
-                categoria: item.categoria,
-                nome: item.nome,
-                tituloRecompensa: item.tituloRecompensa,
-                criterio: item.criterio,
-                desbloqueada: Boolean(res.ok),
-                progresso: res.progresso
-            };
-        });
-
+        const conquistas = avaliarMarcos(contexto);
         const conquistasDesbloqueadas = conquistas.filter(c => c.desbloqueada);
         const catalogoOcultas = escopo.SistemaIaCatalogo || (typeof require === 'function' ? require('./sistema-ia-catalogo') : null);
         const conquistasOcultas = catalogoOcultas?.avaliarOcultas
@@ -665,6 +669,7 @@
 
     const api = {
         CATALOGO_CONQUISTAS,
+        avaliarMarcos,
         dataCivilLocal,
         somarDiasIso,
         calcular,

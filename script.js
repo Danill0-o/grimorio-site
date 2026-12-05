@@ -47,12 +47,45 @@ function renderizarGraficoPlanejamento() {
         };
     });
     const totalMinutos = itens.reduce((soma, item) => soma + item.minutos, 0);
+    const dadosExame = lerObjetoLocalStorage('dadosExame');
+    const tipoProjeto = window.ProjetosModo?.obterTipoProjeto?.(dadosExame)
+        || (dadosExame?.tipoProjeto === 'idioma' || dadosExame?.tipoProjeto === 'materia-unica' ? dadosExame.tipoProjeto : 'concurso');
+    const subtituloPagina = document.getElementById('planejamento-subtitulo');
+    if (subtituloPagina) {
+        subtituloPagina.textContent = tipoProjeto === 'idioma'
+            ? 'Consulte a divisão entre habilidades e sua meta de carga horária neste ciclo.'
+            : tipoProjeto === 'materia-unica'
+                ? 'Consulte a carga horária planejada para sua matéria neste ciclo.'
+                : 'Consulte a divisão das matérias e sua meta de carga horária sempre que precisar.';
+    }
+    const secaoGrafico = container.closest('.planejamento-grafico');
+    const textosGrafico = tipoProjeto === 'idioma'
+        ? {
+            titulo: 'Distribuição entre habilidades',
+            subtitulo: 'Tempo planejado e proporção de cada habilidade neste ciclo',
+            ariaLabel: 'Distribuição do tempo planejado entre as habilidades do idioma.',
+            centroRotulo: 'Carga do ciclo'
+        }
+        : tipoProjeto === 'materia-unica'
+            ? {
+                titulo: 'Distribuição do ciclo',
+                subtitulo: 'Tempo planejado para sua matéria principal neste ciclo',
+                ariaLabel: 'Tempo planejado da matéria principal neste ciclo.',
+                centroRotulo: 'Carga do ciclo'
+            }
+            : {
+                titulo: 'Peso real de cada matéria',
+                subtitulo: 'Tempo distribuído e participação proporcional de cada matéria no plano teórico',
+                ariaLabel: 'Proporção dos pesos reais e carga distribuída de cada matéria.',
+                centroRotulo: 'Carga teórica'
+            };
+    if (secaoGrafico) secaoGrafico.setAttribute('aria-label', textosGrafico.titulo);
     window.GraficoRosca.renderizar(container, {
-        titulo: 'Peso real de cada matéria',
-        subtitulo: 'Tempo distribuído e participação proporcional de cada matéria no plano teórico',
+        titulo: textosGrafico.titulo,
+        subtitulo: textosGrafico.subtitulo,
         tituloTag: 'h2',
-        ariaLabel: 'Proporção dos pesos reais e carga distribuída de cada matéria.',
-        centroRotulo: 'Carga teórica',
+        ariaLabel: textosGrafico.ariaLabel,
+        centroRotulo: textosGrafico.centroRotulo,
         centroValor: formatarDuracaoPlanejamento(totalMinutos),
         itens
     });
@@ -195,6 +228,50 @@ let objetosNormalizados = [];
 let totalQuestoes = 0;
 let questoesRemovidasDaLinha = 0;
 let restaurandoMaterias = false;
+let filaSalvamentoInline = Promise.resolve();
+
+function normalizarAfinidadeValor(valor) {
+    if (valor == 0.5 || valor === 'Baixa') return 0.5;
+    if (valor == 1.5 || valor === 'Alta') return 1.5;
+    return 1;
+}
+
+function lerLinhaMateria(linha) {
+    const celulas = linha.querySelectorAll('td');
+    const nomeEl = linha.querySelector('.materia-nome-texto');
+    const inputQ = linha.querySelector('.materia-inline-questoes');
+    const inputP = linha.querySelector('.materia-inline-peso');
+    const selectAf = linha.querySelector('.materia-inline-afinidade');
+    return {
+        Materia: (nomeEl?.textContent || celulas[1]?.textContent || '').trim(),
+        Nquestoes: parseInt(inputQ ? inputQ.value : celulas[2]?.textContent, 10),
+        peso: parseFloat(inputP ? inputP.value : celulas[3]?.textContent),
+        afinidade: normalizarAfinidadeValor(selectAf ? selectAf.value : celulas[4]?.textContent?.trim())
+    };
+}
+
+function recalcularTotalQuestoesTabela() {
+    totalQuestoes = [...document.querySelectorAll('#table-body tr')].reduce((soma, linha) => {
+        const n = lerLinhaMateria(linha).Nquestoes;
+        return soma + (Number.isInteger(n) && n > 0 ? n : 0);
+    }, 0);
+    const campoTotal = document.getElementById('totalQuestoes');
+    if (campoTotal) campoTotal.value = totalQuestoes;
+}
+
+function enfileirarSalvamentoInline() {
+    filaSalvamentoInline = filaSalvamentoInline.then(async () => {
+        try {
+            await salvarObjetos();
+            const erroEl = document.getElementById('wizard-erro');
+            if (erroEl) erroEl.textContent = '';
+        } catch (erro) {
+            const erroEl = document.getElementById('wizard-erro');
+            if (erroEl) erroEl.textContent = erro.message;
+        }
+    });
+    return filaSalvamentoInline;
+}
 function atualizarCatalogoMaterias() {
     const select = document.getElementById('materia-catalogo');
     if (!select) return;
@@ -274,8 +351,7 @@ if (document.getElementById('cadastroForm') !== null) {
                 try { window.MateriasStore.obterProjetoMateria(adicionada.dataset.projetoMateriaId); }
                 catch (_) { adicionada.remove(); }
             }
-            totalQuestoes = [...document.querySelectorAll('#table-body tr')].reduce((s, linha) => s + Number(linha.children[2].textContent), 0);
-            document.getElementById('totalQuestoes').value = totalQuestoes;
+            recalcularTotalQuestoesTabela();
             document.getElementById('wizard-erro').textContent = /nome normalizado/.test(erro.message)
                 ? 'Esta matéria já existe no seu catálogo. Escolha-a na lista para reutilizá-la.'
                 : /participação ativa duplicada/.test(erro.message) ? 'Esta matéria já está neste projeto.' : erro.message;
@@ -284,44 +360,138 @@ if (document.getElementById('cadastroForm') !== null) {
     });
 };
 function addMateriaTable(Materia, Nquestoes, peso, afinidade, dados) {
-    if (dados.afinidade == 0.5) {
-        dados.afinidade = "Baixa";
-    } else if (dados.afinidade == 1.0) {
-        dados.afinidade = "Média";
-    } else if (dados.afinidade == 1.5) {
-        dados.afinidade = "Alta";
-    };
-    if (dados.peso == 0) {
-        dados.peso = 1;
-    };
+    const afValor = normalizarAfinidadeValor(dados.afinidade);
+    const pesoValor = Number(dados.peso) > 0 ? Number(dados.peso) : 1;
+    const questoesValor = Math.max(1, parseInt(dados.Nquestoes, 10) || 1);
+    const nomeMateria = String(dados.materia || Materia || '').trim();
     const tabela = document.getElementById("table-body");
-    // Crie uma nova linha (<tr>)
     const novaLinha = document.createElement("tr");
+    novaLinha.className = "materia-card-linha";
     novaLinha.dataset.projetoMateriaId = dados.projetoMateriaId || `projeto-materia-${crypto.randomUUID()}`;
     if (!dados.projetoMateriaId) novaLinha.dataset.materiaGlobalId = dados.materiaGlobalId || `materia-global-${crypto.randomUUID()}`;
+    novaLinha.dataset.afinidade = String(afValor);
+
     const celulaIndice = document.createElement("td");
-    // Defina o índice sem formatação
     celulaIndice.textContent = indice;
     celulaIndice.classList.add("indice-cell");
     novaLinha.appendChild(celulaIndice);
-    // Itere sobre as variáveis em "dados"
-    for (const chave in dados) {
-        if (dados.hasOwnProperty(chave) && !['projetoMateriaId', 'materiaGlobalId'].includes(chave)) {
-            // Crie uma nova célula (<td>) para cada variável
-            const celula = document.createElement("td");
-            // Insira o valor da variável na célula
-            celula.textContent = dados[chave];
-            
-            if (chave === "Nquestoes") {
-                celula.dataset.nquestoes = dados[chave];
-            };
 
-            // Adicione a célula à linha
-            novaLinha.appendChild(celula);
-        }
+    const celulaNome = document.createElement("td");
+    celulaNome.className = "materia-nome-cell";
+    const spanNome = document.createElement("span");
+    spanNome.className = "materia-nome-texto";
+    spanNome.textContent = nomeMateria;
+    celulaNome.appendChild(spanNome);
+    novaLinha.appendChild(celulaNome);
+
+    const celulaQuestoes = document.createElement("td");
+    celulaQuestoes.className = "materia-questoes-cell";
+    celulaQuestoes.dataset.nquestoes = String(questoesValor);
+    const labelQ = document.createElement("label");
+    labelQ.className = "materia-inline-campo";
+    const rotuloQ = document.createElement("span");
+    rotuloQ.className = "materia-inline-rotulo";
+    rotuloQ.textContent = "Questões";
+    const inputQ = document.createElement("input");
+    inputQ.type = "number";
+    inputQ.min = "1";
+    inputQ.max = "99";
+    inputQ.step = "1";
+    inputQ.value = String(questoesValor);
+    inputQ.dataset.valorAnterior = String(questoesValor);
+    inputQ.className = "form-control materia-inline-input materia-inline-questoes";
+    inputQ.setAttribute("aria-label", `Questões de ${nomeMateria}`);
+    labelQ.append(rotuloQ, inputQ);
+    celulaQuestoes.appendChild(labelQ);
+    novaLinha.appendChild(celulaQuestoes);
+
+    const celulaPeso = document.createElement("td");
+    celulaPeso.className = "materia-peso-cell";
+    const labelP = document.createElement("label");
+    labelP.className = "materia-inline-campo";
+    const rotuloP = document.createElement("span");
+    rotuloP.className = "materia-inline-rotulo";
+    rotuloP.textContent = "Peso";
+    const inputP = document.createElement("input");
+    inputP.type = "number";
+    inputP.min = "1";
+    inputP.max = "99";
+    inputP.step = "1";
+    inputP.value = String(pesoValor);
+    inputP.dataset.valorAnterior = String(pesoValor);
+    inputP.className = "form-control materia-inline-input materia-inline-peso";
+    inputP.setAttribute("aria-label", `Peso de ${nomeMateria}`);
+    labelP.append(rotuloP, inputP);
+    celulaPeso.appendChild(labelP);
+    novaLinha.appendChild(celulaPeso);
+
+    const celulaAfinidade = document.createElement("td");
+    celulaAfinidade.className = "materia-afinidade-cell";
+    const labelAf = document.createElement("label");
+    labelAf.className = "materia-inline-campo";
+    const rotuloAf = document.createElement("span");
+    rotuloAf.className = "materia-inline-rotulo";
+    rotuloAf.textContent = "Afinidade";
+    const selectAf = document.createElement("select");
+    selectAf.className = "form-select materia-inline-select materia-inline-afinidade";
+    selectAf.setAttribute("aria-label", `Afinidade com ${nomeMateria}`);
+    for (const [valorOp, textoOp] of [["0.5", "Baixa"], ["1", "Média"], ["1.5", "Alta"]]) {
+        const opt = document.createElement("option");
+        opt.value = valorOp;
+        opt.textContent = textoOp;
+        selectAf.appendChild(opt);
     }
-    
-    // Adicione a linha à tabela
+    selectAf.value = String(afValor);
+    selectAf.dataset.valorAnterior = String(afValor);
+    labelAf.append(rotuloAf, selectAf);
+    celulaAfinidade.appendChild(labelAf);
+    novaLinha.appendChild(celulaAfinidade);
+
+    inputQ.addEventListener("input", () => {
+        const v = Number(inputQ.value);
+        if (Number.isInteger(v) && v >= 1 && v <= 99) {
+            celulaQuestoes.dataset.nquestoes = String(v);
+            recalcularTotalQuestoesTabela();
+        }
+    });
+    inputQ.addEventListener("change", () => {
+        const v = Number(inputQ.value);
+        if (!Number.isInteger(v) || v < 1 || v > 99) {
+            inputQ.value = inputQ.dataset.valorAnterior || String(questoesValor);
+            celulaQuestoes.dataset.nquestoes = inputQ.value;
+            recalcularTotalQuestoesTabela();
+            const erroEl = document.getElementById("wizard-erro");
+            if (erroEl) erroEl.textContent = "Informe um número inteiro de questões entre 1 e 99.";
+            inputQ.focus();
+            return;
+        }
+        inputQ.value = String(v);
+        inputQ.dataset.valorAnterior = String(v);
+        celulaQuestoes.dataset.nquestoes = String(v);
+        recalcularTotalQuestoesTabela();
+        if (!restaurandoMaterias) enfileirarSalvamentoInline();
+    });
+    inputP.addEventListener("change", () => {
+        const v = Number(inputP.value);
+        if (!Number.isFinite(v) || v < 1 || v > 99) {
+            inputP.value = inputP.dataset.valorAnterior || String(pesoValor);
+            const erroEl = document.getElementById("wizard-erro");
+            if (erroEl) erroEl.textContent = "Informe um peso entre 1 e 99.";
+            inputP.focus();
+            return;
+        }
+        inputP.value = String(v);
+        inputP.dataset.valorAnterior = String(v);
+        if (!restaurandoMaterias) enfileirarSalvamentoInline();
+    });
+    selectAf.addEventListener("change", () => {
+        const af = normalizarAfinidadeValor(selectAf.value);
+        selectAf.value = String(af);
+        selectAf.dataset.valorAnterior = String(af);
+        novaLinha.dataset.afinidade = String(af);
+        if (!restaurandoMaterias) enfileirarSalvamentoInline();
+    });
+
     tabela.appendChild(novaLinha);
     removerLinhaTabela(tabela, novaLinha);
     mostrarBotaoSalvar();
@@ -355,10 +525,11 @@ function restaurarMateriasSalvas(materiasSalvas) {
 function removerLinhaTabela(tabela, novaLinha) { // Add um botão que remove a linha da tabela
     // const novaLinha = document.createElement("tr");
     const celulaRemover = document.createElement("td");
+    celulaRemover.className = "materia-excluir-cell";
     const botaoRemover = document.createElement("button");
     botaoRemover.classList.add("materia-excluir-icone");
     botaoRemover.type = "button";
-    const nomeMateria = novaLinha.children[1].textContent;
+    const nomeMateria = novaLinha.querySelector('.materia-nome-texto')?.textContent?.trim() || novaLinha.children[1].textContent.trim();
     botaoRemover.setAttribute("aria-label", "Excluir " + nomeMateria);
     botaoRemover.appendChild(window.IconesPixel.criar("excluir"));
 
@@ -485,21 +656,14 @@ async function salvarObjetos() {
     const linhas = tabela.querySelectorAll("tr");
 
     linhas.forEach((linha) => {
-        const celulas = linha.querySelectorAll("td");
-        if (celulas[4].textContent == "Baixa") {
-            afinidadeEmFloat = 0.5;
-        } else if (celulas[4].textContent == "Média") {
-            afinidadeEmFloat = 1.0;
-        } else if (celulas[4].textContent == "Alta") {
-            afinidadeEmFloat = 1.5;
-        };
+        const valores = lerLinhaMateria(linha);
         const objeto = {
-            Materia: celulas[1].textContent,
+            Materia: valores.Materia,
             projetoMateriaId: linha.dataset.projetoMateriaId,
             ...(linha.dataset.materiaGlobalId ? { materiaGlobalId: linha.dataset.materiaGlobalId } : {}),
-            Nquestoes: parseInt(celulas[2].textContent), 
-            peso: parseFloat(celulas[3].textContent), 
-            afinidade: afinidadeEmFloat, 
+            Nquestoes: valores.Nquestoes,
+            peso: valores.peso,
+            afinidade: valores.afinidade
         };
         linha.dataset.projetoMateriaId = objeto.projetoMateriaId || "";
         entradas.push(objeto);
