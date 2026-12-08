@@ -48,7 +48,7 @@
     function botaoDia(dia) {
         const botao = elemento('button', 'calendario-dia');
         botao.type = 'button';
-        botao.dataset.calendarioDia = dia.dia;
+        botao.dataset.calendarioDia = dia.chave;
         botao.setAttribute('aria-haspopup', 'dialog');
         botao.setAttribute('aria-controls', 'calendario-popup');
 
@@ -81,7 +81,7 @@
         }
         botao.append(corpo);
 
-        botao.addEventListener('click', () => abrirDia(dia.dia));
+        botao.addEventListener('click', () => abrirDia(dia.chave));
         return botao;
     }
     function atualizarVisibilidadeMeses() {
@@ -187,11 +187,21 @@
         return secao;
     }
     function obterFolga(iso) {
-        const pratica = plano?.folgasPraticas?.find(f => f.dataPrevista === iso);
-        const dia = plano?.mapa && window.EstudoExtra.diaDeFolga(plano.dados, plano.mapa, iso);
-        if (!pratica && !dia) return null;
-        return { dataPrevista: iso, dia, missoes: pratica?.missoes || [], carga: pratica?.carga,
-            extras: plano.extrasPorFolga?.get(iso) || [] };
+        if (!plano) return null;
+        let folga = null, carga;
+        const missoes = [];
+        for (const ciclo of plano.ciclos || [plano]) {
+            const pratica = ciclo.folgasPraticas?.find(f => f.dataPrevista === iso);
+            const dia = ciclo.mapa && window.EstudoExtra.diaDeFolga(ciclo.dados, ciclo.mapa, iso);
+            if (pratica) {
+                missoes.push(...pratica.missoes);
+                carga ??= pratica.carga;
+            }
+            if (dia) folga = { dia, numero: dia, projetoId: ciclo.projetoId, ciclo,
+                carga: pratica?.carga, extras: ciclo.extrasPorFolga?.get(iso) || [] };
+        }
+        if (!folga && !missoes.length) return null;
+        return { dataPrevista: iso, missoes, carga, extras: [], ...folga };
     }
     function botaoFolga(folga, rotuloData) {
         const { dataPrevista, extras, missoes } = folga;
@@ -238,7 +248,8 @@
                 const chave = folga.dataPrevista.slice(0, 7);
                 if (!grupos.has(chave)) grupos.set(chave, []);
             }
-            if (plano.mapa) {
+            const mapaDisponivel = plano.ciclos ? plano.ciclos.some(ciclo => ciclo.mapa) : plano.mapa;
+            if (mapaDisponivel && plano.inicio && plano.fim) {
                 for (let mes = plano.inicio.slice(0, 7), fim = plano.fim.slice(0, 7); mes <= fim;) {
                     if (!grupos.has(mes)) grupos.set(mes, []);
                     const proximo = new Date(`${mes}-01T12:00:00Z`);
@@ -246,7 +257,7 @@
                     mes = proximo.toISOString().slice(0, 7);
                 }
             }
-            if (plano.mapa || (plano.folgasPraticas || []).length) {
+            if (mapaDisponivel || (plano.folgasPraticas || []).length) {
                 const ordenados = [...grupos].sort(([a], [b]) => a === 'indisponivel' ? 1 : b === 'indisponivel' ? -1 : a.localeCompare(b));
                 grupos.clear();
                 ordenados.forEach(([k, v]) => grupos.set(k, v));
@@ -274,7 +285,7 @@
             }));
             dataRenderizada = window.CalendarioJornada.dataLocal();
             if (dialogo.open) {
-                const dia = plano.dias.find(d => d.dia === diaAberto);
+                const dia = plano.dias.find(d => d.chave === diaAberto);
                 const folga = folgaAberta && obterFolga(folgaAberta);
                 if (dia) preencherPopup(dia); else if (folga) preencherPopupFolga(folga); else dialogo.close();
             } else if (focoAnterior) encontrarBotao(focoAnterior)?.focus({ preventScroll: true });
@@ -303,10 +314,18 @@
         linha.append(rotulo, trilha);
         return linha;
     }
-    function criarLinkCardJornada(numeroDia) {
+    function parametrosJornada(dia, missaoId, destinoFolga) {
+        const parametros = new URLSearchParams();
+        const alvo = destinoFolga || (plano.ciclos ? dia?.dia : dia?.numero);
+        if (alvo) parametros.set('dia', alvo);
+        if (plano.ciclos && dia?.projetoId) parametros.set('ciclo', dia.projetoId);
+        if (missaoId) parametros.set('missao', missaoId);
+        return `agenda.html?${parametros}`;
+    }
+    function criarLinkCardJornada(dia) {
         const link = elemento('a', 'calendario-popup-card-link livro-materia-card');
-        link.href = `agenda.html?dia=${numeroDia}`;
-        link.setAttribute('aria-label', `Abrir ${diaLinear(numeroDia)} na Jornada`);
+        link.href = parametrosJornada(dia);
+        link.setAttribute('aria-label', `Abrir ${diaLinear(dia.numero)} na Jornada`);
         return link;
     }
     function secaoPopup(titulo, itens, montar, vazio) {
@@ -330,7 +349,7 @@
             const li = elemento('li', 'calendario-popup-item');
             li.dataset.projetoMateriaId = materia.projetoMateriaId;
             if (materia.blocoId) li.dataset.blocoId = materia.blocoId;
-            const cardLink = criarLinkCardJornada(dia.numero);
+            const cardLink = criarLinkCardJornada(dia);
             const topo = elemento('div', 'livro-card-topo');
             const nome = elemento('strong', 'livro-card-nome', materia.nome);
             const nivelBadge = elemento('span', 'livro-card-nivel', `Nvl. ${materia.nivel || 1}`);
@@ -372,7 +391,7 @@
             const li = elemento('li', 'calendario-popup-item calendario-popup-revisao');
             li.dataset.revisaoId = revisao.id;
             const estado = ({ pendente: 'Pendente', concluida: 'Concluída', dispensada: 'Dispensada' })[revisao.estado] || revisao.estado;
-            const cardLink = criarLinkCardJornada(dia.numero);
+            const cardLink = criarLinkCardJornada(dia);
             const topo = elemento('div', 'livro-card-topo');
             const esquerda = elemento('div', 'calendario-revisao-cabecalho');
             esquerda.append(elemento('span', 'calendario-popup-etapa', revisao.etapa), elemento('strong', 'livro-card-nome', revisao.nome));
@@ -408,19 +427,27 @@
             return li;
         }, 'Nenhuma revisão prevista neste dia.');
 
-        const secoes = [normais, secaoMissoes(dia.missoes || [], dia.numero), revisoes, secaoExtras(dia.extras, dia.numero)];
+        const secoes = [normais, secaoMissoes(dia.missoes || [], dia), revisoes, secaoExtras(dia.extras, dia)];
+        if (plano.ciclos && !dia.materias.length && !dia.revisoes.length && !dia.extras.length
+            && !dia.missoes.some(missao => missao.projetoId === dia.projetoId)) {
+            const link = criarLinkCardJornada(dia);
+            link.append(elemento('small', 'calendario-card-ir', `Abrir ${diaLinear(dia.numero)} na Jornada`));
+            secoes.unshift(link);
+        }
         if (dia.carga) secoes.unshift(window.CargaDiaria.painel(dia.carga));
-        if (dia.numero === 1) {
-            const historico = window.Replanejamento?.criarHistorico(plano.dados, plano.plano, plano.sessoes);
+        if (dia.dia === 'dia1') {
+            const ciclo = plano.ciclos?.find(ciclo => ciclo.projetoId === dia.projetoId) || plano;
+            const historico = window.Replanejamento?.criarHistorico(ciclo.dados, ciclo.plano, ciclo.sessoes);
             if (historico) secoes.push(historico);
         }
         document.getElementById('calendario-popup-conteudo').replaceChildren(...secoes);
     }
-    function secaoExtras(extras, numero) {
+    function secaoExtras(extras, dia) {
+        const { numero } = dia;
         return secaoPopup('Estudos extras', extras, extra => {
             const li = elemento('li', 'calendario-popup-item calendario-popup-extra');
             li.dataset.blocoExtraId = extra.blocoId;
-            const cardLink = criarLinkCardJornada(numero);
+            const cardLink = criarLinkCardJornada(dia);
             const topo = elemento('div', 'livro-card-topo');
             topo.append(elemento('strong', 'livro-card-nome', extra.nome), elemento('span', 'livro-card-nivel', `Nvl. ${extra.nivel || 1}`));
             const barraNivel = criarBarraIndicador(`Nvl. ${extra.nivel || 1}`, extra.percentualNivel || 0, 100, 'calendario-card-indicador-nivel');
@@ -446,14 +473,18 @@
         conversacao: 'Conversação', 'imersao-guiada': 'Imersão guiada', vocabulario: 'Vocabulário',
         'projeto-pratico': 'Projeto prático', exercicios: 'Lista de exercícios', outra: 'Outra prática' };
     // Consulta: estado Concluída/Pendente, sem atraso punitivo e sem controles de execução.
-    function secaoMissoes(missoes, numeroDia = null, dataFolga = null) {
+    function secaoMissoes(missoes, dia, dataFolga = null) {
+        const numeroDia = dataFolga ? null : dia.numero;
         return secaoPopup('Atividades práticas', missoes, missao => {
             const li = elemento('li', 'calendario-popup-item calendario-popup-missao');
             li.dataset.missaoId = missao.missaoId;
             li.dataset.atividadeId = missao.atividadeId;
-            const card = numeroDia ? criarLinkCardJornada(numeroDia) : elemento('a', 'calendario-popup-card-link livro-materia-card');
-            const diaAlvo = numeroDia || (dataFolga && !missao.extraAvulsa ? 'folga-' + dataFolga : null);
-            card.href = `agenda.html?${diaAlvo ? `dia=${diaAlvo}&` : ''}missao=${encodeURIComponent(missao.missaoId)}`;
+            const card = elemento('a', 'calendario-popup-card-link livro-materia-card');
+            const projetoId = missao.projetoId || dia.projetoId;
+            const mesmaOrigem = projetoId === dia.projetoId;
+            const diaAlvo = dataFolga && !missao.extraAvulsa ? 'folga-' + dataFolga : null;
+            const origem = !dataFolga && mesmaOrigem ? dia : { projetoId, dia: missao.diaJornada };
+            card.href = parametrosJornada(origem, missao.missaoId, diaAlvo);
             card.setAttribute('aria-label', `Abrir atividade prática ${missao.nome}${numeroDia ? ` (${diaLinear(numeroDia)})` : ''} na Jornada`);
             const topo = elemento('div', 'livro-card-topo');
             const nome = elemento('strong', 'livro-card-nome', missao.nome);
@@ -500,12 +531,12 @@
         if (folga.carga) secoes.push(window.CargaDiaria.painel(folga.carga));
         const form = folga.dia && formularioExtra(folga);
         if (form) secoes.push(form);
-        if (folga.extras.length) secoes.push(secaoExtras(folga.extras, folga.dia));
-        if (folga.missoes.length) secoes.push(secaoMissoes(folga.missoes, null, folga.dataPrevista));
+        if (folga.extras.length) secoes.push(secaoExtras(folga.extras, folga));
+        if (folga.missoes.length) secoes.push(secaoMissoes(folga.missoes, folga, folga.dataPrevista));
         document.getElementById('calendario-popup-conteudo').replaceChildren(...secoes);
     }
     function formularioExtra(folga) {
-        const projetoId = plano.projetoId;
+        const { projetoId } = folga;
         const form = elemento('form', 'calendario-form-extra');
         const rotulo = elemento('label', '', 'Matéria');
         const seletor = elemento('select', 'form-select');
@@ -514,7 +545,7 @@
         rotulo.htmlFor = seletor.id;
         seletor.add(new Option('Escolha uma matéria', ''));
         const existentes = new Set(folga.extras.map(e => e.projetoMateriaId));
-        const ids = new Set(Object.values(plano.plano).flat().map(b => b.projetoMateriaId));
+        const ids = new Set(Object.values(folga.ciclo.plano).flat().map(b => b.projetoMateriaId));
         for (const id of ids) {
             if (!existentes.has(id)) seletor.add(new Option(window.IdentidadeStore.nomeMateria(id), id));
         }
@@ -545,7 +576,7 @@
         return form;
     }
     function abrirDia(chave) {
-        const dia = plano?.dias.find(d => d.dia === chave);
+        const dia = plano?.dias.find(d => d.chave === chave);
         if (!dia) return;
         const mesChave = dia.dataPrevista?.slice(0, 7) || 'indisponivel';
         const idxMes = chavesMeses.indexOf(mesChave);
@@ -592,10 +623,9 @@
         renderizar();
         for (const evento of ['estudo:registrado', 'estudo:excluido', 'extras:alterados', 'revisoes:alteradas', 'notas:alteradas', 'praticas:alteradas', 'reagendamento:alterado']) window.addEventListener(evento, solicitarAtualizacao);
         window.addEventListener('storage', evento => {
-            const projetoAtual = plano?.projetoId || window.ProjetosStore.idAtual();
+            const projetos = plano?.ciclos?.map(ciclo => ciclo.projetoId) || [window.ProjetosStore.idAtual()];
             if (window.HistoricoRepository.ehChave(evento.key) || evento.key === 'materiasDominioV1' || evento.key === 'notasBlocosV1'
-                || evento.key === `praticasProjetoV1:${projetoAtual}`
-                || evento.key?.startsWith(`projetoV1:${projetoAtual}:`)) solicitarAtualizacao();
+                || projetos.some(id => evento.key === `praticasProjetoV1:${id}` || evento.key?.startsWith(`projetoV1:${id}:`))) solicitarAtualizacao();
         });
         window.addEventListener('focus', solicitarAtualizacao);
         document.addEventListener('visibilitychange', () => { if (!document.hidden) solicitarAtualizacao(); });

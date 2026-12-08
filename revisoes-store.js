@@ -13,9 +13,10 @@
         });
         storage().removeItem(JOURNAL);
     }
-    function ler() {
-        recuperar();
-        const registro = JSON.parse(storage().getItem(CHAVE) || '{"versao":1,"habilitadas":true,"entidades":{},"ativas":[]}');
+    function ler(projetoId) {
+        if (!projetoId) recuperar();
+        const raw = projetoId ? localStorage.getItem(`projetoV1:${projetoId}:${CHAVE}`) : storage().getItem(CHAVE);
+        const registro = JSON.parse(raw || '{"versao":1,"habilitadas":true,"entidades":{},"ativas":[]}');
         if (registro.versao !== 1 || !registro.entidades || !Array.isArray(registro.ativas)) throw new Error('Registro de revisões inválido');
         return registro;
     }
@@ -65,10 +66,17 @@
         return { entidades: registro.entidades, ativas: registro.ativas,
             revisaoEmCurso: checkpoint?.contexto?.tipo === 'revisao' ? checkpoint.contexto.revisaoId : null };
     }
-    function sincronizar({ dados, materiaDoDia, revisoesDoDia, dias, sessoes = [], missoes }) {
+    function sincronizar(plano) {
         const registro = ler();
         // O journal pode ter recuperado uma sessão desde a leitura do chamador.
-        sessoes = window.EstudoStore.listarSessoes();
+        const revisoes = projetar(plano, registro, window.EstudoStore.listarSessoes());
+        salvar(registro);
+        return revisoes;
+    }
+    function consultarPlano(plano) {
+        return projetar(plano, ler(plano.dados.projetoId), plano.sessoes);
+    }
+    function projetar({ dados, materiaDoDia, revisoesDoDia, dias, missoes }, registro, sessoes) {
         const origens = new Map();
         const civil = window.CalendarioJornada;
         const mapa = civil.mapear(dados, Object.keys(materiaDoDia).length);
@@ -230,7 +238,6 @@
             if (!ativas.includes(id)) ativas.push(id);
         }
         registro.ativas = [...new Set(ativas)].filter(id => !dados.replanejamento || !window.MateriasStore.obterProjetoMateria(registro.entidades[id].projetoMateriaId, dados.projetoId).removida);
-        salvar(registro);
         return registro.ativas.map(id => registro.entidades[id]);
     }
     function sincronizarPlano({ dados, materiaDoDia, revisoesDoDia }) {
@@ -239,7 +246,7 @@
             sessoesProjeto: window.EstudoStore.listarSessoes().filter(s => s.projetoId === dados.projetoId) });
         return sincronizar({ dados, materiaDoDia, revisoesDoDia, dias: progresso.dias });
     }
-    function listar() { const reg=ler(); return reg.ativas.map(id=>reg.entidades[id]).filter(r=>!r.blocoExtraId||!window.EstudoExtra?.excluido(r.blocoExtraId,r.projetoId)); }
+    function listar(projetoId) { const reg=ler(projetoId); return reg.ativas.map(id=>reg.entidades[id]).filter(r=>!r.blocoExtraId||!window.EstudoExtra?.excluido(r.blocoExtraId,r.projetoId)); }
     function reservasProtegidasParaPrevia(projetoId, blocosConcluidos = []) {
         const raw = storage().getItem(CHAVE);
         if (!raw) return [];
@@ -302,9 +309,9 @@
         if (nova) window.dispatchEvent(new CustomEvent('estudo:registrado',{detail:{sessoes:[nova],pontosConhecimento:faltam/60}}));
         else notificar();
     }
-    window.RevisoesStore = { sincronizar, sincronizarPlano, listar, fontesParaCarga, reservasProtegidasParaPrevia, calcularSugestoes, concluir,
+    window.RevisoesStore = { sincronizar, sincronizarPlano, consultarPlano, listar, fontesParaCarga, reservasProtegidasParaPrevia, calcularSugestoes, concluir,
         dispensar: id=>alterar(id,'dispensada'), reabrir: id=>alterar(id,'pendente'),
-        habilitadas: ()=>ler().habilitadas,
+        habilitadas: projetoId => ler(projetoId).habilitadas,
         definirHabilitadas(valor) { const reg=ler(); reg.habilitadas=Boolean(valor); salvar(reg); notificar(); },
         atrasadas: (hoje=dataLocal())=>listar().filter(r=>r.estado==='pendente' && r.dataPrevista && r.dataPrevista<hoje), dataLocal };
     // Recuperar antes que os painéis de histórico leiam as sessões ao carregar a página.

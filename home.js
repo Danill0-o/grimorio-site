@@ -3,9 +3,14 @@
     const dialog = document.getElementById('excluir-dialog');
     const confirmacao = document.getElementById('excluir-confirmacao');
     const confirmar = document.getElementById('excluir-confirmar');
+    const tituloExclusao = document.getElementById('excluir-titulo');
     const copias = new Map();
     let arquivados = false, ocupado = false, exclusao = null, retorno = null;
     const nome = p => p.dados.nomeExame || p.rascunho?.valores?.nome_exame || 'Projeto em preparação';
+    const nomeSerie = serie => {
+        const original = nome(serie.ciclos[0]);
+        return serie.serieId ? original.replace(/(?:\s*[—–-]\s*|\s+)Ciclo\s+\d+$/i, '') : original;
+    };
     async function executar(acao) {
         if (ocupado) return;
         ocupado = true;
@@ -22,21 +27,28 @@
     function renderizar(mensagem = '') {
         const foco = document.activeElement?.dataset;
         const invalidos = new Set();
-        const projetos = window.ProjetosStore.listar({ aoEncontrarInvalido: id => invalidos.add(id) });
+        const series = window.ProjetosStore.listarSeries({ aoEncontrarInvalido: id => invalidos.add(id) });
+        const estaArquivada = serie => serie.ciclos.every(c => c.arquivado);
         const sessoes = window.EstudoStore.listarSessoes();
         for (const [id,valor] of [['projetos-ativos',false],['projetos-arquivados',true]]) {
             const botao = document.getElementById(id);
-            botao.textContent = `${valor ? 'Arquivados' : 'Ativos'} (${projetos.filter(p=>Boolean(p.arquivado)===valor).length})`;
+            botao.textContent = `${valor ? 'Arquivados' : 'Ativos'} (${series.filter(serie => estaArquivada(serie) === valor).length})`;
             botao.setAttribute('aria-pressed',String(arquivados===valor));
         }
-        const visiveis = projetos.filter(p=>Boolean(p.arquivado)===arquivados);
+        const visiveis = series.filter(serie => estaArquivada(serie) === arquivados);
         const ativoId = window.ProjetosStore?.temAtual?.() ? window.ProjetosStore.idAtual() : null;
-        document.getElementById('lista-projetos').replaceChildren(...visiveis.map(projeto => {
-            const card = document.createElement('article'); card.dataset.projetoId = projeto.id;
-            const titulo = document.createElement('h2'); titulo.textContent = nome(projeto);
-            const preparando = Boolean(projeto.rascunho) || !projeto.materias.length || !projeto.dados.minutosPorDia;
+        document.getElementById('lista-projetos').replaceChildren(...visiveis.map(serie => {
+            const { serieId, ciclos } = serie;
+            const primeiro = ciclos[0], ultimo = ciclos.at(-1);
+            const projeto = serieId ? window.ProjetosStore.cicloParaAbrir(ciclos) || ultimo : primeiro;
+            const id = serieId || projeto.id, idsCiclos = ciclos.map(c => c.id);
+            const arquivada = estaArquivada(serie);
+            const card = document.createElement('article'); card.dataset.projetoId = id;
+            if (serieId) card.dataset.serieId = serieId;
+            const titulo = document.createElement('h2'); titulo.textContent = nomeSerie(serie);
+            const preparando = !serieId && (Boolean(projeto.rascunho) || !projeto.materias.length || !projeto.dados.minutosPorDia);
             const temPlanoConfirmado = Boolean(projeto.plano && Object.keys(projeto.plano).length > 0) || !preparando;
-            const ehAtivo = !projeto.arquivado && Boolean(ativoId) && projeto.id === ativoId && temPlanoConfirmado;
+            const ehAtivo = !arquivada && ciclos.some(c => !c.arquivado && c.id === ativoId) && temPlanoConfirmado;
             const topo = document.createElement('div'); topo.className = 'home-projeto-topo';
             topo.append(titulo);
             const tipoProjeto = projeto.dados?.tipoProjeto || projeto.rascunho?.tipoProjeto || 'concurso';
@@ -59,14 +71,22 @@
                 topo.append(selos);
             }
             const detalhe = document.createElement('p');
-            detalhe.textContent = preparando ? 'Preparação em andamento' : `${projeto.dados.dataInicioF} — ${projeto.dados.dataFinalF}`;
+            const periodo = `${primeiro.dados.dataInicioF} — ${ultimo.dados.dataFinalF}`;
+            detalhe.textContent = preparando ? 'Preparação em andamento'
+                : serieId ? `${ciclos.length} ${ciclos.length === 1 ? 'ciclo' : 'ciclos'} · ${periodo}` : periodo;
             card.append(topo, detalhe);
             if (!preparando) {
                 try {
-                    const progresso = window.EstudoStore.calcularProgressoPlano({ dados: projeto.dados, materiaDoDia: projeto.plano,
-                        sessoesProjeto: sessoes.filter(s => s.projetoId === projeto.dados.projetoId), distribuicaoMaterias: projeto.distribuicao });
-                    const rotulo = document.createElement('p'); rotulo.textContent = `${Math.round(progresso.percentualGeral)}% do estudo planejado concluído`;
-                    const barra = document.createElement('progress'); barra.max = 100; barra.value = progresso.percentualGeral;
+                    let carga = 0, credito = 0;
+                    for (const ciclo of ciclos) {
+                        const progresso = window.EstudoStore.calcularProgressoPlano({ dados: ciclo.dados, materiaDoDia: ciclo.plano,
+                            sessoesProjeto: sessoes.filter(s => s.projetoId === ciclo.id), distribuicaoMaterias: ciclo.distribuicao });
+                        carga += progresso.cargaPlanejada;
+                        credito += progresso.pontosCreditados;
+                    }
+                    const percentual = carga ? 100 * credito / carga : 0;
+                    const rotulo = document.createElement('p'); rotulo.textContent = `${Math.round(percentual)}% do estudo planejado concluído`;
+                    const barra = document.createElement('progress'); barra.max = 100; barra.value = percentual;
                     barra.setAttribute('aria-label', `Progresso de ${titulo.textContent}`); card.append(rotulo, barra);
                 } catch (erro) {
                     const aviso = document.createElement('p');
@@ -78,33 +98,45 @@
             const acoes = document.createElement('div'); acoes.className = 'home-acoes';
             function botao(acao, texto, callback) {
                 const b = document.createElement('button'); b.type='button'; b.textContent=texto;
-                b.dataset.acao=acao; b.dataset.projeto=projeto.id; b.setAttribute('aria-label',`${texto}: ${titulo.textContent}`);
+                b.dataset.acao=acao; b.dataset.projeto=id; b.setAttribute('aria-label',`${texto}: ${titulo.textContent}`);
                 b.addEventListener('click',()=>executar(()=>callback(b))); acoes.append(b); return b;
             }
-            if (!projeto.arquivado) {
+            if (!arquivada) {
                 const abrir=botao('abrir',preparando?'Continuar preparação':'Abrir projeto',async()=>{
                     await window.ProjetosOffline?.trocar(projeto.id);
                     window.ProjetosStore.selecionar(projeto.id); location.assign(preparando?'index.html?editar=1':'agenda.html');
                 });
                 abrir.dataset.projetoAbrir=projeto.id;
             }
-            botao('offline','Salvar na pasta e liberar espaço',async()=>{if(!await window.BackupLocal.obterPastaSalva())await window.BackupLocal.configurarPastaFixa();const r=await window.ProjetosOffline.salvar(projeto.id,{descarregar:true});renderizar(r.descarregado?'Projeto salvo na pasta. O espaço no navegador foi liberado.':'Pasta indisponível. O projeto foi mantido no navegador.');});
-            botao('arquivo',projeto.arquivado?'Restaurar':'Arquivar',async()=>{
-                await window.ProjetosStore[projeto.arquivado?'restaurar':'arquivar'](projeto.id);
-                renderizar(projeto.arquivado?'Projeto restaurado nos ativos.':'Projeto movido para Arquivados.');
-                devolverFoco(projeto.id,'arquivo');
+            botao('offline', 'Salvar na pasta e liberar espaço', async () => {
+                if (!await window.BackupLocal.obterPastaSalva()) await window.BackupLocal.configurarPastaFixa();
+                const opcoes = { descarregar: true };
+                const r = serieId ? await window.ProjetosOffline.salvarSerie(serieId, idsCiclos, opcoes)
+                    : await window.ProjetosOffline.salvar(projeto.id, opcoes);
+                renderizar(r.descarregado
+                    ? (serieId ? 'Ciclos salvos na pasta. O espaço no navegador foi liberado.' : 'Projeto salvo na pasta. O espaço no navegador foi liberado.')
+                    : 'Pasta indisponível. Os dados foram mantidos no navegador.');
+            });
+            botao('arquivo',arquivada?'Restaurar':'Arquivar',async()=>{
+                const store = window.ProjetosStore;
+                if (serieId) await store[arquivada ? 'restaurarSerie' : 'arquivarSerie'](serieId, idsCiclos);
+                else await store[arquivada ? 'restaurar' : 'arquivar'](projeto.id);
+                renderizar(arquivada ? 'Projeto restaurado nos ativos.' : 'Projeto movido para Arquivados.');
+                devolverFoco(id,'arquivo');
             });
             botao('duplicar','Duplicar',async()=>{
-                if (!copias.has(projeto.id)) copias.set(projeto.id,`projeto-${crypto.randomUUID()}`);
-                const id=await window.ProjetosStore.duplicar(projeto.id,copias.get(projeto.id));
-                await window.ProjetosOffline?.trocar(id);
-                window.ProjetosStore.selecionar(id); location.assign('index.html?editar=1');
+                if (!copias.has(id)) copias.set(id,`projeto-${crypto.randomUUID()}`);
+                const copia = serieId ? await window.ProjetosStore.duplicarSerie(serieId, idsCiclos, copias.get(id))
+                    : await window.ProjetosStore.duplicar(projeto.id, copias.get(id));
+                await window.ProjetosOffline?.trocar(copia);
+                window.ProjetosStore.selecionar(copia); location.assign('index.html?editar=1');
             });
             botao('excluir','Excluir',b=>{
-                exclusao={id:projeto.id,nome:nome(projeto)}; retorno=b;
+                exclusao={id, serieId, idsCiclos, nome: titulo.textContent}; retorno=b;
                 confirmacao.value=''; confirmar.disabled=true;
                 document.getElementById('excluir-erro').textContent='';
-                document.getElementById('excluir-descricao').textContent=`Projeto: “${nome(projeto)}”. ${detalhe.textContent}`;
+                tituloExclusao.textContent = serieId ? 'Excluir todos os ciclos?' : 'Excluir projeto?';
+                document.getElementById('excluir-descricao').textContent = `“${titulo.textContent}”. ${detalhe.textContent}`;
                 dialog.showModal(); document.getElementById('excluir-cancelar').focus();
             }).className='acao-perigosa';
             card.append(acoes); return card;
@@ -125,9 +157,11 @@
     confirmar.addEventListener('click',()=>executar(async()=>{
         if (!exclusao || confirmacao.value.trim()!=='EXCLUIR') return;
         confirmar.disabled=true;
-        const alvo=window.ProjetosStore.listar({ aoEncontrarInvalido() {} }).find(p=>p.id===exclusao.id);
-        if (!alvo || nome(alvo)!==exclusao.nome) throw new Error('O projeto mudou em outra aba. Cancele e confira a lista antes de excluir.');
-        await window.ProjetosStore.excluir(exclusao.id);
+        const store = window.ProjetosStore;
+        const alvo = store.listarSeries({ aoEncontrarInvalido() {} }).find(s => (s.serieId || s.ciclos[0].id) === exclusao.id);
+        if (!alvo || nomeSerie(alvo)!==exclusao.nome) throw new Error('O projeto mudou em outra aba. Cancele e confira a lista antes de excluir.');
+        if (exclusao.serieId) await store.excluirSerie(exclusao.serieId, exclusao.idsCiclos);
+        else await store.excluir(exclusao.id);
         dialog.close(); renderizar('Projeto excluído. Histórico de estudo preservado.');
     }));
     for(const [id,valor] of [['projetos-ativos',false],['projetos-arquivados',true]]) document.getElementById(id).addEventListener('click',()=>executar(()=>{arquivados=valor;renderizar();}));

@@ -10,8 +10,6 @@
     let restaurandoFoco = false;
     let todasMetasConcluidas = false;
     let contextoProgresso = null;
-    let contextoProximoCiclo = null;
-    let iniciandoProximoCiclo = false;
     const materiasExpandidas = new Set();
 
     function obterTipoProjeto(dados) {
@@ -28,7 +26,10 @@
     window.addEventListener('revisoes:alteradas', iniciarJornada);
     window.addEventListener('reagendamento:alterado', iniciarJornada);
     window.addEventListener('storage', (event) => {
-        if (event.key?.startsWith('praticasProjetoV1:') || event.key?.endsWith(':reagendamentoV1')) iniciarJornada({ reutilizarPlano: true });
+        if (event.key?.startsWith('praticasProjetoV1:') || event.key?.endsWith(':reagendamentoV1')
+            || event.key?.endsWith(':registro') && (event.newValue?.includes('"serieId"') || event.oldValue?.includes('"serieId"'))) {
+            iniciarJornada({ reutilizarPlano: true });
+        }
         else if (window.HistoricoRepository?.ehChave(event.key) || ['reiniciosDominio', 'sessoesEstudo', 'notasBlocosV1', 'materiasDominioV1'].includes(event.key) || event.key?.endsWith(':revisoesEstadoV1') || event.key?.includes(':estudoExtraV1:')) iniciarJornada();
     });
     window.addEventListener('praticas:alteradas', () => iniciarJornada({ reutilizarPlano: true }));
@@ -48,28 +49,45 @@
         if (!materiaDoDia || !Object.keys(materiaDoDia).length) return mostrarJornadaVazia();
 
         const projetoId = obterProjetoId(dadosExame);
-        let extras;
-        try { extras = window.EstudoExtra.listar(projetoId); }
-        catch (erro) {
-            document.getElementById('cronometro-status').textContent = 'Não foi possível carregar os estudos extras. Seus dados foram preservados.';
-            console.error(erro); return;
-        }
         if (projetoSelecionado !== projetoId) {
             indiceSelecionado = null;
             diaSelecionado = null;
             projetoSelecionado = projetoId;
             materiasExpandidas.clear();
         }
-        const paramsUrl = new URLSearchParams(window.location?.search || '');
-        const parametroDia = paramsUrl.get('dia');
-        if (parametroDia !== null) {
-            if (window.history?.replaceState) {
-                paramsUrl.delete('dia');
-                const buscaLimpa = paramsUrl.toString();
-                window.history.replaceState(null, '', `${window.location.pathname}${buscaLimpa ? `?${buscaLimpa}` : ''}${window.location.hash || ''}`);
-            }
+        const url = new URL(window.location.href);
+        const parametroDia = url.searchParams.get('dia');
+        const projetoDoDia = url.searchParams.get('ciclo') || projetoId;
+        if (parametroDia !== null || url.searchParams.has('ciclo')) {
+            url.searchParams.delete('dia');
+            url.searchParams.delete('ciclo');
+            window.history.replaceState(null, '', url);
         }
+        const registros = dadosExame.serieId ? window.ProjetosStore.listarCiclosDaSerie(dadosExame.serieId) : [];
         const sessoes = window.EstudoStore ? window.EstudoStore.listarSessoes() : lerArray(CHAVE_SESSOES);
+        const cicloAtivo = prepararCicloJornada(dadosExame, materiaDoDia, revisoesDoDia, lerArray('lista_distribuicao_materias'), sessoes, true);
+        if (!cicloAtivo) return;
+        const ciclos = registros.length ? registros.map(registro => {
+            if (registro.id === projetoId) return cicloAtivo;
+            const efetivo = campo => {
+                const raw = window.ReagendamentoStore?.lerPlanoEfetivo(registro.id, campo);
+                return raw ? JSON.parse(raw) : null;
+            };
+            return prepararCicloJornada(efetivo('dadosExame') ?? registro.dados,
+                efetivo('materiaDoDia') ?? registro.plano, efetivo('revisoesDoDia') ?? {},
+                registro.distribuicao, sessoes, false);
+        }).filter(Boolean) : [cicloAtivo];
+        apresentarJornada(ciclos, cicloAtivo, parametroDia, projetoDoDia);
+    }
+
+    function prepararCicloJornada(dadosExame, materiaDoDia, revisoesDoDia, distribuicao, sessoes, ativo) {
+        const projetoId = obterProjetoId(dadosExame);
+        let extras;
+        try { extras = window.EstudoExtra.listar(projetoId); }
+        catch (erro) {
+            document.getElementById('cronometro-status').textContent = 'Não foi possível carregar os estudos extras. Seus dados foram preservados.';
+            console.error(erro); return;
+        }
         const sessoesProjeto = sessoes.filter((sessao) => pertenceAoProjeto(sessao, projetoId));
         const segundosProjeto = sessoesProjeto.reduce((total, sessao) => total + Number(sessao.duracaoSegundos), 0);
         const anotacoesSessoes = new Map();
@@ -91,7 +109,7 @@
             dados: dadosExame,
             materiaDoDia,
             sessoesProjeto,
-            distribuicaoMaterias: lerArray('lista_distribuicao_materias')
+            distribuicaoMaterias: distribuicao
         }); } catch (erro) {
             document.getElementById('cronometro-status').textContent = 'Não foi possível carregar o progresso. Seus dados foram preservados; recarregue para tentar novamente.';
             console.error(erro); return;
@@ -142,34 +160,20 @@
         const dominioMaterias = window.EstudoStore.obterDominioMaterias([...globaisPorParticipacao.values()]);
         const tipoProjeto = obterTipoProjeto(dadosExame);
         let revisoes = [];
-        let mostrarRevisoes = false, cargaPorData;
+        let mostrarRevisoes = false;
         try {
-            revisoes = window.RevisoesStore.sincronizar({ dados: dadosExame, materiaDoDia, revisoesDoDia, dias: estadoDias, sessoes: sessoesProjeto, missoes });
-            cargaPorData = window.CargaDiaria?.consultar({ dados: dadosExame, materiaDoDia, sessoes: sessoesProjeto, missoes });
-            mostrarRevisoes = window.RevisoesStore.habilitadas();
+            revisoes = ativo ? window.RevisoesStore.sincronizar({ dados: dadosExame, materiaDoDia, revisoesDoDia, dias: estadoDias, sessoes: sessoesProjeto, missoes })
+                : window.RevisoesStore.listar(projetoId);
+            mostrarRevisoes = window.RevisoesStore.habilitadas(ativo ? undefined : projetoId);
             document.getElementById('revisoes-status').textContent = '';
         } catch (erro) {
             document.getElementById('revisoes-status').textContent = 'Não foi possível carregar as revisões. Seus dados foram preservados; tente recarregar.';
             console.error(erro);
         }
-        document.getElementById('revisoes-habilitadas').checked = mostrarRevisoes;
+        if (ativo) document.getElementById('revisoes-habilitadas').checked = mostrarRevisoes;
         const calendario = window.CalendarioJornada.calcular(dadosExame, estadoDias.length);
         const cartas = [...estadoDias, ...cartasSuplementares.values()];
         if (cartasSuplementares.size) cartas.sort((a, b) => (a.dataPrevista || '').localeCompare(b.dataPrevista || ''));
-        const indicePorDia = new Map(cartas.map((carta, indice) => [carta.dia, indice]));
-        const suplementarHoje = cartasSuplementares.get(`folga-${hoje}`);
-        indiceAtual = indicePorDia.get((suplementarHoje || estadoDias[calendario.indice])?.dia) ?? 0;
-        avisoCalendario = suplementarHoje ? '' : calendario.aviso;
-        indiceProximo = indicePorDia.get(estadoDias.find(dia => dia.desbloqueado && !dia.concluido)?.dia) ?? null;
-        const chaveSolicitada = parametroDia === null ? diaSelecionado
-            : parametroDia.startsWith('folga-') ? parametroDia : 'dia' + Number(parametroDia.replace(/\D/g, ''));
-        indiceSelecionado = indicePorDia.get(chaveSolicitada) ?? indiceAtual;
-        todasMetasConcluidas = estadoDias.every(dia => dia.concluido);
-        dataRenderizada = new Date().toDateString();
-
-        renderizarCabecalho(dadosExame, estadoDias, cartas[indiceAtual], minutosProjeto, minutosHoje, tipoProjeto);
-        renderizarBannerProximoCiclo(dadosExame, projetoId, segundosProjeto, tipoProjeto);
-        atualizarAtalhoCadernoProjeto(projetoId, tipoProjeto);
         // A faixa mede dedicação total, sem transferir crédito entre as metas dos cards.
         // Em planos D064 (cargaDiariaVersao === 1), a régua tem 1 passo igual por dia regular
         // e a carga teórica já desconta reservas de revisão/práticas; o denominador usa o orçamento
@@ -195,47 +199,79 @@
                 }
             } catch (_) {}
         }
-        const percentualReal = cargaFaixaSegundos ? segundosFaixa / cargaFaixaSegundos * 100 : 0;
-        renderizarProgresso(dadosExame, percentualReal, estadoDias, indicePorDia);
-        renderizarCards({
-            extras, segundosExtrasPorBloco, anotacoesSessoes, missoesPorDia,
-            cargaPorData,
-            materiaDoDia,
-            revisoesDoDia,
-            revisoes: mostrarRevisoes ? revisoes : [],
-            mostrarRevisoes,
-            estadoDias: cartas.map((carta, indice) => ({ ...carta, indice })),
-            progressoMaterias: progressoPlano.materias,
-            participacoesPorId,
-            globaisPorParticipacao,
-            dominioMaterias,
-            tipoProjeto,
-            projetoId,
-            minutosProjeto,
-            minutosPorDia,
-            sessoesProjeto,
+        return {
+            dadosExame, projetoId, tipoProjeto, ativo, calendario, cartas, estadoDias, extras, segundosExtrasPorBloco,
+            anotacoesSessoes, missoesPorDia, materiaDoDia, revisoesDoDia, revisoes, mostrarRevisoes,
+            progressoMaterias: progressoPlano.materias, participacoesPorId, globaisPorParticipacao, dominioMaterias,
+            minutosProjeto, minutosHoje, sessoesProjeto, cargaFaixaSegundos, segundosFaixa,
             estudoPorBloco: Math.max(1, Number(dadosExame.estudoPorBloco) || 1)
-        });
-        const primeiroCard = document.querySelector('#jornada-cards .dia-card:not([data-somente-praticas], [data-estudo-extra])');
-        const historico = window.Replanejamento?.criarHistorico(dadosExame, materiaDoDia, sessoesProjeto, true);
-        if (primeiroCard && historico) primeiroCard.append(historico);
-        renderizarRevisoesAtrasadas(mostrarRevisoes ? revisoes : [], projetoId, anotacoesSessoes);
-        window.ProjetoUI?.atualizar?.();
-
+        };
     }
 
-    function atualizarAtalhoCadernoProjeto(projetoId, tipoProjeto) {
+    function apresentarJornada(ciclos, ativo, parametroDia, projetoDoDia) {
+        let deslocamento = 0;
+        const dias = [], cartas = [];
+        const temSerie = Boolean(ativo.dadosExame.serieId);
+        const chave = (id, dia) => JSON.stringify([id, dia]);
+        for (const ciclo of ciclos) {
+            const inicio = cartas.length;
+            const concluido = ciclo.estadoDias.every(dia => dia.concluido);
+            ciclo.deslocamento = deslocamento;
+            ciclo.rotuloCiclo = temSerie ? `Ciclo ${ciclo.dadosExame.cicloNumero}${concluido ? ' · Concluído' : ''}` : '';
+            cartas.push(...ciclo.cartas.map((dia, i) => ({
+                ...dia, ciclo, chave: chave(ciclo.projetoId, dia.dia), indice: inicio + i,
+                rotulo: dia.dia.startsWith('dia') ? formatarDia(deslocamento + numeroDoDia(dia.dia))
+                    : rotuloCarta(dia.dia, dia.somentePraticas, dia.estudoExtra)
+            })));
+            const locais = new Map(cartas.slice(inicio).map(d => [d.dia, d]));
+            dias.push(...ciclo.estadoDias.map(d => locais.get(d.dia)));
+            deslocamento += ciclo.estadoDias.filter(d => d.dia.startsWith('dia')).length;
+        }
+        const ultimo = ciclos.at(-1);
+        const cardNovo = { novoCiclo: true, chave: 'novo-ciclo', indice: cartas.length, rotulo: 'Novo ciclo', ciclo: ultimo };
+        const hoje = window.CalendarioJornada.dataLocal();
+        const atual = cartas.find(d => d.atual) || cartas.find(d => d.dataPrevista === hoje)
+            || (temSerie ? cartas.filter(d => d.dataPrevista < hoje).at(-1) || cartas[0]
+                : cartas.find(d => d.dia === ativo.estadoDias[ativo.calendario.indice]?.dia));
+        indiceAtual = atual?.indice ?? 0;
+        avisoCalendario = temSerie || atual?.dia.startsWith('folga-') ? '' : ativo.calendario.aviso;
+        indiceProximo = dias.find(d => d.desbloqueado && !d.concluido)?.indice ?? null;
+        const solicitada = parametroDia === null ? diaSelecionado
+            : chave(projetoDoDia, parametroDia.startsWith('folga-') ? parametroDia : 'dia' + numeroDoDia(parametroDia));
+        cartas.push(cardNovo);
+        indiceSelecionado = cartas.find(d => d.chave === solicitada)?.indice ?? indiceAtual;
+        todasMetasConcluidas = dias.every(d => d.concluido);
+        dataRenderizada = new Date().toDateString();
+        const somar = campo => ciclos.reduce((total, ciclo) => total + ciclo[campo], 0);
+        const carga = somar('cargaFaixaSegundos');
+        renderizarCabecalho(ativo.dadosExame, dias, atual, somar('minutosProjeto'), somar('minutosHoje'), ativo.tipoProjeto);
+        atualizarAtalhoCadernoProjeto(ciclos, ativo.tipoProjeto);
+        renderizarProgresso(ciclos, carga ? somar('segundosFaixa') / carga * 100 : 0, dias);
+        renderizarCards(cartas, ativo.projetoId);
+        const primeiroCard = document.querySelector(`#jornada-cards .dia-card[data-ciclo-projeto-id="${CSS.escape(ativo.projetoId)}"]:not([data-somente-praticas], [data-estudo-extra])`);
+        const historico = window.Replanejamento?.criarHistorico(ativo.dadosExame, ativo.materiaDoDia, ativo.sessoesProjeto, true);
+        if (primeiroCard && historico) primeiroCard.append(historico);
+        renderizarRevisoesAtrasadas(ativo.mostrarRevisoes ? ativo.revisoes : [], ativo.projetoId, ativo.anotacoesSessoes);
+        window.ProjetoUI?.atualizar?.();
+    }
+
+    function atualizarAtalhoCadernoProjeto(ciclos, tipoProjeto) {
         const botao = document.getElementById('abrir-caderno-projeto');
         if (!botao) return;
-        const temNotas = Boolean(window.NotasBlocos?.listarDoProjeto?.(projetoId)?.length);
+        const temNotas = ciclos.some(c => window.NotasBlocos?.listarDoProjeto?.(c.projetoId)?.length);
+        botao.ciclosCaderno = ciclos.map(({ projetoId, deslocamento, cartas, dadosExame }) => ({
+            projetoId, deslocamento, numero: dadosExame.cicloNumero,
+            datas: Object.fromEntries(cartas.map(carta => [carta.dia, carta.dataPrevista]))
+        }));
         botao.hidden = tipoProjeto === 'concurso' && !temNotas;
         if (!botao.dataset.cadernoVinculado) {
             botao.dataset.cadernoVinculado = '1';
-            botao.addEventListener('click', () => window.NotasBlocos?.abrirCadernoProjeto?.(botao));
+            botao.addEventListener('click', () => window.NotasBlocos?.abrirCadernoProjeto?.(botao, botao.ciclosCaderno));
             window.addEventListener('caderno:ir-para-dia', evento => {
                 const dia = evento.detail?.diaJornada;
                 if (!dia) return;
-                const card = document.querySelector(`#jornada-cards .dia-card[data-dia="${CSS.escape(dia)}"]`);
+                const id = evento.detail?.projetoId || projetoSelecionado;
+                const card = document.querySelector(`#jornada-cards .dia-card[data-ciclo-projeto-id="${CSS.escape(id)}"][data-dia="${CSS.escape(dia)}"]`);
                 if (card && card.dataset.indice !== undefined) centralizarCarta(Number(card.dataset.indice));
             });
         }
@@ -245,101 +281,32 @@
         const concluidos = estadoDias.filter((estado) => estado.concluido).length;
         const ehIdioma = tipoProjeto === 'idioma';
         document.getElementById('jornada-titulo').textContent = dadosExame.nomeExame || 'Plano de estudos';
-        const elNomeProjeto = document.querySelector('[data-projeto-nome]');
-        if (elNomeProjeto) elNomeProjeto.textContent = dadosExame.nomeExame || 'Projeto sem nome';
         document.getElementById('jornada-status').textContent = concluidos >= estadoDias.length
-            ? (tipoProjeto === 'concurso' ? 'Parabéns! Você concluiu todos os dias do plano.' : 'Parabéns! Você concluiu todos os dias do ciclo.')
+            ? (dadosExame.serieId ? 'Todos os dias da série foram concluídos.'
+                : tipoProjeto === 'concurso' ? 'Parabéns! Você concluiu todos os dias do plano.' : 'Parabéns! Você concluiu todos os dias do ciclo.')
             : `${concluidos} de ${estadoDias.length} dias concluídos.`;
         const tituloProgresso = document.getElementById('painel-progresso-titulo');
-        if (tituloProgresso) tituloProgresso.textContent = tipoProjeto === 'concurso' ? 'Progresso do plano' : 'Progresso do ciclo';
+        if (tituloProgresso) tituloProgresso.textContent = dadosExame.serieId ? 'Progresso da série' : tipoProjeto === 'concurso' ? 'Progresso do plano' : 'Progresso do ciclo';
         const rotuloCronometro = document.getElementById('cronometro-materia-rotulo');
         if (rotuloCronometro) rotuloCronometro.textContent = ehIdioma ? 'Habilidade' : 'Matéria';
         const rotuloManualMateria = document.getElementById('registro-manual-materia-rotulo');
         if (rotuloManualMateria) rotuloManualMateria.textContent = ehIdioma ? 'Habilidade' : 'Matéria';
         const tituloManual = document.getElementById('registro-manual-titulo');
         if (tituloManual) tituloManual.textContent = ehIdioma ? 'Registrar estudo ou imersão' : 'Registrar tempo de estudo';
-        document.getElementById('stat-dia').textContent = atual ? rotuloCarta(atual.dia, atual.somentePraticas, atual.estudoExtra) : '--';
+        document.getElementById('stat-dia').textContent = atual ? atual.rotulo : '--';
         document.getElementById('stat-tempo-projeto').textContent = formatarMinutos(minutosProjeto);
         document.getElementById('stat-hoje').textContent = formatarMinutos(minutosHoje);
     }
 
-    function formatarTempoCiclo(segundos) {
-        const totalMin = Math.max(0, Math.round((Number(segundos) || 0) / 60));
-        const horas = Math.floor(totalMin / 60);
-        const mins = totalMin % 60;
-        if (horas > 0 && mins > 0) return `${horas}h ${mins}min`;
-        if (horas > 0) return `${horas}h`;
-        return `${mins}min`;
-    }
-
-    function calcularNomeProximoCiclo(nomeAtual, proximoNumero) {
-        const base = String(nomeAtual || 'Projeto').trim();
-        if (/\bCiclo\s+\d+\s*$/i.test(base)) return base.replace(/(\bCiclo\s+)\d+\s*$/i, `$1${proximoNumero}`);
-        return `${base} — Ciclo ${proximoNumero}`;
-    }
-
-    function calcularDuracaoCicloDias(dadosExame) {
-        const inicioIso = window.CalendarioJornada?.somarDias?.(dadosExame?.dataInicioF, 0);
-        const fimIso = window.CalendarioJornada?.somarDias?.(dadosExame?.dataFinalF, 0);
-        if (!inicioIso || !fimIso || fimIso < inicioIso) return 90;
-        const diff = Math.round((Date.parse(`${fimIso}T12:00:00Z`) - Date.parse(`${inicioIso}T12:00:00Z`)) / 86400000) + 1;
-        return Math.min(365, Math.max(7, diff));
-    }
-
-    function renderizarBannerProximoCiclo(dadosExame, projetoId, segundosProjeto, tipoProjeto) {
-        const banner = document.getElementById('banner-proximo-ciclo');
-        if (!banner) return;
-        const fimIso = window.CalendarioJornada?.somarDias?.(dadosExame?.dataFinalF, 0);
-        const hojeIso = window.CalendarioJornada?.dataLocal?.();
-        const encerrado = tipoProjeto !== 'concurso' && Boolean(fimIso && hojeIso && hojeIso > fimIso);
-        banner.hidden = !encerrado;
-        if (!encerrado) {
-            contextoProximoCiclo = null;
-            return;
-        }
-        const cicloAtual = Number.isSafeInteger(dadosExame.cicloNumero) && dadosExame.cicloNumero >= 1 ? dadosExame.cicloNumero : 1;
-        const proximoNumero = cicloAtual + 1;
-        contextoProximoCiclo = {
-            projetoId,
-            novoNome: calcularNomeProximoCiclo(dadosExame.nomeExame, proximoNumero),
-            dataInicio: hojeIso,
-            dataFinal: window.CalendarioJornada.somarDias(hojeIso, calcularDuracaoCicloDias(dadosExame) - 1)
-        };
-        document.getElementById('banner-proximo-ciclo-titulo').textContent = `Ciclo ${cicloAtual} encerrado`;
-        document.getElementById('banner-proximo-ciclo-resumo').textContent = `Você registrou ${formatarTempoCiclo(segundosProjeto)} neste ciclo. Inicie o próximo quando quiser, mantendo seu histórico e nível.`;
-        const botao = document.getElementById('btn-iniciar-proximo-ciclo');
-        if (botao && !botao.dataset.proximoCicloVinculado) {
-            botao.dataset.proximoCicloVinculado = '1';
-            botao.addEventListener('click', async () => {
-                if (iniciandoProximoCiclo || !contextoProximoCiclo) return;
-                iniciandoProximoCiclo = true;
-                botao.disabled = true;
-                const statusEl = document.getElementById('proximo-ciclo-status');
-                if (statusEl) statusEl.textContent = 'Preparando o próximo ciclo...';
-                try {
-                    const novoId = await window.ProjetosStore.duplicar(contextoProximoCiclo.projetoId, undefined, {
-                        proximoCiclo: true,
-                        nome: contextoProximoCiclo.novoNome,
-                        dataInicio: contextoProximoCiclo.dataInicio,
-                        dataFinal: contextoProximoCiclo.dataFinal
-                    });
-                    await window.ProjetosOffline?.trocar(novoId);
-                    window.ProjetosStore.selecionar(novoId);
-                    location.assign('index.html?editar=1');
-                } catch (erro) {
-                    iniciandoProximoCiclo = false;
-                    botao.disabled = false;
-                    if (statusEl) statusEl.textContent = erro.message || 'Não foi possível preparar o próximo ciclo. Tente novamente.';
-                }
-            });
-        }
-    }
-
-    function renderizarProgresso(dadosExame, percentualGeral, estadoDias, indicePorDia) {
+    function renderizarProgresso(ciclos, percentualGeral, estadoDias) {
         const totalDias = estadoDias.length;
         const atual = limitarPercentual(percentualGeral);
-        contextoProgresso = { dadosExame, totalDias, atual };
+        contextoProgresso = { ciclos, totalDias, atual };
         const barra = document.getElementById('progresso-atual');
+        const temSerie = Boolean(ciclos[0].dadosExame.serieId);
+        barra.setAttribute('aria-label', temSerie ? 'Progresso da série'
+            : 'Tempo total registrado no projeto em relação à carga planejada, incluindo estudos e revisões');
+        document.getElementById('jornada-faixa').setAttribute('aria-label', temSerie ? 'Progresso da série' : 'Progresso geral do projeto');
         barra.setAttribute('aria-valuenow', atual.toFixed(2));
         document.getElementById('progresso-atual-label').textContent = `${Number(atual.toFixed(2)).toLocaleString('pt-BR')}%`;
         document.getElementById('jornada-faixa').style.setProperty('--total-dias', totalDias);
@@ -350,9 +317,9 @@
         document.getElementById('jornada-marcos').replaceChildren(...estadoDias.map(dia => {
             const marco = document.createElement('button');
             marco.type = 'button';
-            marco.textContent = rotuloDia(dia.dia);
-            marco.title = `${rotuloDia(dia.dia)}: ${Number(dia.percentual.toFixed(2))}% realizado`;
-            marco.addEventListener('click', () => centralizarCarta(indicePorDia.get(dia.dia)));
+            marco.textContent = dia.rotulo;
+            marco.title = `${dia.rotulo}: ${Number(dia.percentual.toFixed(2))}% realizado`;
+            marco.addEventListener('click', () => centralizarCarta(dia.indice));
             return marco;
         }));
         atualizarProgressoIdeal();
@@ -360,8 +327,8 @@
 
     function atualizarProgressoIdeal() {
         if (!contextoProgresso) return;
-        const { dadosExame, totalDias, atual } = contextoProgresso;
-        const ideal = limitarPercentual((calcularDiasIdeais(dadosExame) / Math.max(1, totalDias)) * 100);
+        const { ciclos, totalDias, atual } = contextoProgresso;
+        const ideal = limitarPercentual((ciclos.reduce((total, c) => total + calcularDiasIdeais(c.dadosExame), 0) / Math.max(1, totalDias)) * 100);
         definirBarra('progresso-ideal', 'progresso-ideal-label', ideal);
 
         const diferenca = atual - ideal;
@@ -379,11 +346,115 @@
         }
     }
 
-    function renderizarCards(contexto) {
+    async function mudarCiclo(projetoId, dia, projetoAtivo) {
+        const conferir = () => window.CronometroEstudos.executarComTravaOciosa(projetoAtivo, () => {},
+            'Registre ou zere o cronômetro antes de abrir outro ciclo.');
+        conferir();
+        await window.ProjetosOffline?.trocar(projetoId);
+        conferir();
+        window.ProjetosStore.selecionar(projetoId);
+        location.assign(`agenda.html?dia=${encodeURIComponent(dia)}&ciclo=${encodeURIComponent(projetoId)}`);
+    }
+
+    function limitarAcoesAoCiclo(card, estado, projetoAtivo) {
+        if (estado.ciclo.projetoId === projetoAtivo) return;
+        card.querySelectorAll('button, select, input').forEach(controle => controle.remove());
+        const abrir = document.createElement('button');
+        abrir.type = 'button';
+        abrir.className = 'btn btn-sm btn-outline-primary';
+        abrir.textContent = 'Abrir ciclo';
+        abrir.setAttribute('aria-label', `Abrir ${estado.rotulo} no ciclo ${estado.ciclo.dadosExame.cicloNumero}`);
+        abrir.addEventListener('click', async () => {
+            try {
+                await mudarCiclo(estado.ciclo.projetoId, estado.dia, projetoAtivo);
+            } catch (erro) {
+                document.getElementById('cronometro-status').textContent = erro.message;
+            }
+        });
+        card.append(abrir);
+    }
+
+    function renderizarNovoCiclo(card, contexto, projetoAtivo) {
+        card.append(document.getElementById('novo-ciclo-formato').content.cloneNode(true));
+        const form = card.querySelector('form');
+        const duracao = form.elements.duracao;
+        const personalizado = form.elements.dias;
+        const aviso = card.querySelector('[role="status"]');
+        const rapido = form.querySelector('button[type="submit"]');
+        const personalizar = form.querySelector('[data-personalizar-ciclo]');
+        let confirmacao;
+        function atualizarDuracao() {
+            const livre = duracao.value === 'personalizada';
+            personalizado.closest('label').hidden = !livre;
+            personalizado.disabled = !livre;
+            confirmacao = null;
+            rapido.textContent = 'Criação rápida';
+            aviso.textContent = '';
+        }
+        const diasEscolhidos = () => Number(duracao.value === 'personalizada' ? personalizado.value : duracao.value);
+        duracao.addEventListener('change', atualizarDuracao);
+        personalizado.addEventListener('input', atualizarDuracao);
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            rapido.disabled = personalizar.disabled = true;
+            try {
+                const dias = diasEscolhidos();
+                const previa = window.ProjetosStore.preverProximoCiclo(contexto.projetoId, { dias });
+                if (previa.excedeLimiteBlocos) {
+                    aviso.textContent = 'O prazo gera mais de quatro blocos em um dia. Aumente a duração ou personalize no assistente.';
+                    return;
+                }
+                const alertas = [previa.inicio, previa.fim, previa.coberturaExtra, previa.capacidadeInsuficiente].join('|');
+                if ((previa.coberturaExtra || previa.capacidadeInsuficiente) && confirmacao !== alertas) {
+                    confirmacao = alertas;
+                    aviso.textContent = previa.capacidadeInsuficiente
+                        ? 'Algumas matérias ficarão sem bloco neste ciclo. Aumente a duração, personalize ou confirme a criação.'
+                        : 'Algumas sessões serão mais curtas para incluir todas as matérias. Ajuste a duração ou confirme a criação.';
+                    rapido.textContent = 'Confirmar criação';
+                    return;
+                }
+                const novo = await window.ProjetosStore.criarProximoCicloRapido(contexto.projetoId, {
+                    dias, projetoId: previa.projetoId, aceitarAvisos: confirmacao === alertas
+                });
+                if (!novo.criado) {
+                    atualizarDuracao();
+                    aviso.textContent = 'A programação mudou. Confira a duração e tente novamente.';
+                    return;
+                }
+                diaSelecionado = JSON.stringify([novo.projetoId, 'dia1']);
+                iniciarJornada({ reutilizarPlano: true });
+                requestAnimationFrame(() => {
+                    document.querySelector(`[data-ciclo-projeto-id="${CSS.escape(novo.projetoId)}"][data-dia="dia1"]`)?.focus({ preventScroll: true });
+                });
+            } catch (erro) {
+                aviso.textContent = erro.message;
+            } finally {
+                rapido.disabled = personalizar.disabled = false;
+            }
+        });
+        personalizar.addEventListener('click', async () => {
+            if (!form.reportValidity()) return;
+            rapido.disabled = personalizar.disabled = true;
+            try {
+                const rascunho = await window.ProjetosStore.prepararRascunhoProximoCiclo(contexto.projetoId, { dias: diasEscolhidos() });
+                window.CronometroEstudos.executarComTravaOciosa(projetoAtivo, () => {
+                    window.ProjetosStore.selecionar(rascunho.projetoId);
+                    location.assign(`index.html?novoCiclo=1&serie=${encodeURIComponent(rascunho.serieId)}`);
+                }, 'Registre ou zere o cronômetro antes de personalizar outro ciclo.');
+            } catch (erro) {
+                aviso.textContent = erro.message;
+            } finally {
+                rapido.disabled = personalizar.disabled = false;
+            }
+        });
+        atualizarDuracao();
+    }
+
+    function renderizarCards(cartas, projetoAtivo) {
         const container = document.getElementById('jornada-cards');
         const foco = document.activeElement;
-        const cartaFocada = foco?.closest('.dia-card');
-        const focoDia = cartaFocada?.dataset.dia;
+        const cartaFocada = foco?.closest('[data-carta-chave]');
+        const focoDia = cartaFocada?.dataset.cartaChave;
         const focoNota = foco?.dataset.notaBloco;
         const focoRotulo = foco?.getAttribute('aria-label');
         const focoLinha = foco?.closest('[data-cronometro-materia]');
@@ -393,7 +464,7 @@
         clearTimeout(esperaRolagem);
         cancelAnimationFrame(frameCentralizacao);
         const selecaoPreservada = indiceSelecionado;
-        indiceSelecionado = Math.min(indiceSelecionado ?? indiceAtual, contexto.estadoDias.length - 1);
+        indiceSelecionado = Math.min(indiceSelecionado ?? indiceAtual, cartas.length - 1);
         // A atualização das sessões não deve apagar a escolha de expansão do usuário.
         const revisoesAbertas = new Set(Array.from(
             container.querySelectorAll('.revisao-grupo[open]'),
@@ -401,10 +472,22 @@
         ));
         container.replaceChildren();
 
-        contexto.estadoDias.forEach((estado) => {
+        cartas.forEach((estado) => {
+            const contexto = estado.ciclo;
             const card = document.createElement('article');
-            card.className = 'dia-card';
+            card.className = estado.novoCiclo ? 'ciclo-novo-card' : 'dia-card';
             card.dataset.indice = estado.indice;
+            card.dataset.cartaChave = estado.chave;
+            card.dataset.rotulo = estado.rotulo;
+            if (!estado.novoCiclo) {
+                card.dataset.cicloProjetoId = contexto.projetoId;
+                card.dataset.cicloNumero = contexto.dadosExame.cicloNumero ?? 1;
+            }
+            if (estado.novoCiclo) {
+                renderizarNovoCiclo(card, contexto, projetoAtivo);
+                container.append(card);
+                return;
+            }
             card.dataset.dia = estado.dia;
             if (estado.somentePraticas) card.dataset.somentePraticas = '';
             if (estado.estudoExtra) card.dataset.estudoExtra = '';
@@ -427,7 +510,7 @@
                     event.preventDefault(); centralizarCarta(estado.indice);
                 }
             });
-            card.setAttribute('aria-label', rotuloCarta(estado.dia, estado.somentePraticas, estado.estudoExtra));
+            card.setAttribute('aria-label', estado.rotulo);
             if (!estado.desbloqueado) card.classList.add('dia-card-bloqueado');
             else if (estado.concluido) card.classList.add('dia-card-concluido');
             if (estado.atual) card.classList.add('dia-card-disponivel');
@@ -445,7 +528,7 @@
             badge.append(criarIcone(!estado.desbloqueado ? 'bloqueado' : estado.concluido ? 'concluir' : 'proximo'));
             if (!estado.desbloqueado && estado.concluido) badge.append(criarIcone('concluir'));
             const titulo = document.createElement('h3');
-            titulo.textContent = estado.estudoExtra ? 'Estudo Extra' : estado.somentePraticas ? 'Atividade Prática' : rotuloDia(estado.dia);
+            titulo.textContent = estado.estudoExtra ? 'Estudo Extra' : estado.somentePraticas ? 'Atividade Prática' : estado.rotulo;
             const cabecalho = document.createElement('div');
             cabecalho.className = 'dia-card-cabecalho';
             cabecalho.append(titulo);
@@ -460,6 +543,12 @@
                 cabecalho.append(calendario);
             }
             const extrasDoDia = contexto.extras.filter(e => e.diaJornada === estado.dia);
+            if (contexto.rotuloCiclo) {
+                const ciclo = document.createElement('p');
+                ciclo.className = 'dia-ciclo-rotulo';
+                ciclo.textContent = contexto.rotuloCiclo;
+                card.append(ciclo);
+            }
             if (estado.somentePraticas || estado.estudoExtra) {
                 const data = document.createElement('time');
                 data.dateTime = estado.dataPrevista;
@@ -472,13 +561,12 @@
                     adicionarEstudosExtras(card, extrasDaFolga, { ...contexto, estado, materiasDisponiveis: disponiveis });
                 } else card.append(cabecalho, data);
                 adicionarMissoesPraticas(card, contexto.missoesPorDia[estado.dia] || [], estado);
+                limitarAcoesAoCiclo(card, estado, projetoAtivo);
                 container.appendChild(card);
                 return;
             }
             cabecalho.append(criarBotaoAdicionarExtra(estado, contexto));
             card.append(cabecalho);
-            const carga = contexto.cargaPorData?.get(estado.dataPrevista);
-            if (carga) card.append(window.CargaDiaria.painel(carga));
 
             if (!estado.desbloqueado) {
                 const aviso = document.createElement('p');
@@ -499,7 +587,7 @@
                 globaisPorParticipacao: contexto.globaisPorParticipacao,
                 dominioMaterias: contexto.dominioMaterias,
                 tipoProjeto: contexto.tipoProjeto,
-                blocosIndependentes: lerObjeto('dadosExame')?.distribuicaoVersao === 3,
+                blocosIndependentes: contexto.dadosExame.distribuicaoVersao === 3,
                 sessoesProjeto: contexto.sessoesProjeto,
                 anotacoesSessoes: contexto.anotacoesSessoes,
                 blocos: contexto.materiaDoDia[estado.dia] || []
@@ -528,6 +616,7 @@
                 card.appendChild(bloco);
 
             }
+            limitarAcoesAoCiclo(card, estado, projetoAtivo);
             container.appendChild(card);
         });
 
@@ -535,17 +624,17 @@
 
         const seletor = document.getElementById('carta-seletor');
         if (seletor) {
-            seletor.replaceChildren(...contexto.estadoDias.map((estado) => {
+            seletor.replaceChildren(...cartas.map((estado) => {
                 const option = document.createElement('option');
                 option.value = estado.indice;
-                option.textContent = `${rotuloCarta(estado.dia, estado.somentePraticas, estado.estudoExtra)}${estado.indice === indiceAtual ? ' · calendário' : ''}${estado.indice === indiceProximo ? ' · próximo a estudar' : estado.concluido ? ' · concluído' : ''}`;
+                option.textContent = `${estado.rotulo}${estado.indice === indiceAtual ? ' · calendário' : ''}${estado.indice === indiceProximo ? ' · próximo a estudar' : estado.concluido ? ' · concluído' : ''}`;
                 return option;
             }));
         }
         // Atualizar o destaque sincronamente impede que um scroll antigo selecione outro dia.
         destacarCarta(selecaoPreservada ?? indiceSelecionado);
         if (focoDia !== undefined) {
-            const novaCarta = container.querySelector(`[data-dia="${CSS.escape(focoDia)}"]`);
+            const novaCarta = container.querySelector(`[data-carta-chave="${CSS.escape(focoDia)}"]`);
             const novoFoco = [...(novaCarta?.querySelectorAll('button, summary, select') || [])].find(el => {
                 if (focoNota) return el.dataset.notaBloco === focoNota;
                 const linha = el.closest('[data-cronometro-materia]');
@@ -577,13 +666,13 @@
     function destacarCarta(indice) {
         indiceSelecionado = indice;
         let cartaSelecionada, recolheuFoco = false;
-        document.querySelectorAll('#jornada-cards .dia-card').forEach(card => {
+        document.querySelectorAll('#jornada-cards [data-carta-chave]').forEach(card => {
             const selecionado = Number(card.dataset.indice) === indice;
             card.classList.toggle('dia-card-selecionado', selecionado);
             card.tabIndex = selecionado ? 0 : -1;
             if (selecionado) {
                 cartaSelecionada = card;
-                diaSelecionado = card.dataset.dia;
+                diaSelecionado = card.dataset.cartaChave;
             }
             else card.querySelectorAll('.revisao-grupo[open]').forEach(grupo => {
                 const foco = document.activeElement;
@@ -592,14 +681,13 @@
             });
             if (Number(card.dataset.indice) === indiceAtual) card.setAttribute('aria-current', 'date');
             else card.removeAttribute('aria-current');
-            card.setAttribute('aria-label', `${rotuloCarta(card.dataset.dia, card.hasAttribute('data-somente-praticas'), card.hasAttribute('data-estudo-extra'))}${selecionado ? ', em destaque' : ''}${Number(card.dataset.indice) === indiceAtual ? ', dia atual' : ''}${card.classList.contains('dia-card-bloqueado') ? ', bloqueado' : card.classList.contains('dia-card-concluido') ? ', concluído' : ', disponível'}`);
+            card.setAttribute('aria-label', `${card.dataset.rotulo}${selecionado ? ', em destaque' : ''}${Number(card.dataset.indice) === indiceAtual ? ', dia atual' : ''}${card.classList.contains('dia-card-bloqueado') ? ', bloqueado' : card.classList.contains('dia-card-concluido') ? ', concluído' : ''}`);
         });
         if (recolheuFoco) cartaSelecionada?.focus({ preventScroll: true });
         const seletor = document.getElementById('carta-seletor');
         if (seletor) seletor.value = indice;
         const rotuloIndice = i => {
-            const card = document.querySelector(`#jornada-cards .dia-card[data-indice="${i}"]`);
-            return rotuloCarta(card?.dataset.dia, card?.hasAttribute('data-somente-praticas'), card?.hasAttribute('data-estudo-extra'));
+            return document.querySelector(`#jornada-cards [data-indice="${i}"]`)?.dataset.rotulo;
         };
         document.getElementById('carta-em-foco').textContent = `Em destaque: ${rotuloIndice(indice)} · Calendário: ${rotuloIndice(indiceAtual)} · ${indiceProximo === null ? textoSemPendencia() : `Próximo a estudar: ${rotuloIndice(indiceProximo)}`}${avisoCalendario ? ` · ${avisoCalendario}` : ''}`;
     }
@@ -620,7 +708,7 @@
             clearTimeout(esperaRolagem);
             esperaRolagem = setTimeout(() => {
                 const centro = viewport.scrollLeft + viewport.clientWidth / 2;
-                const cartas = Array.from(viewport.querySelectorAll('.dia-card'));
+                const cartas = Array.from(viewport.querySelectorAll('[data-carta-chave]'));
                 const proxima = cartas.reduce((melhor, card) => !melhor || Math.abs(card.offsetLeft + card.offsetWidth / 2 - centro) < Math.abs(melhor.offsetLeft + melhor.offsetWidth / 2 - centro) ? card : melhor, null);
                 if (proxima) destacarCarta(Number(proxima.dataset.indice));
             }, 120);
@@ -629,7 +717,7 @@
             if (event.target.closest('button, input, select, a, summary, textarea')) return;
             if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
             event.preventDefault();
-            const ultimo = viewport.querySelectorAll('.dia-card').length - 1;
+            const ultimo = viewport.querySelectorAll('[data-carta-chave]').length - 1;
             const destino = event.key === 'Home' ? 0 : event.key === 'End' ? ultimo : (indiceSelecionado ?? indiceAtual) + (event.key === 'ArrowRight' ? 1 : -1);
             centralizarCarta(Math.max(0, Math.min(ultimo, destino)));
             viewport.querySelector(`[data-indice="${indiceSelecionado}"]`)?.focus({preventScroll:true});
@@ -699,8 +787,9 @@
                 contextoIdioma.className = 'dia-materia-contexto';
                 contextoIdioma.textContent = dominio.nomeCanonico;
             }
-            const progresso = criarIndicadorProgresso('dia', textoTempoRegistrado(meta), meta.pontosAplicadosSegundos,
-                meta.metaSegundos, `Progresso de ${meta.materia} neste dia: ${textoTempoRegistrado(meta)}`);
+            const tempoDia = textoTempoRegistrado(meta, meta.excedenteSegundos);
+            const progresso = criarIndicadorProgresso('dia', tempoDia, meta.pontosAplicadosSegundos,
+                meta.metaSegundos, `Progresso de ${meta.materia} neste dia: ${tempoDia}`);
             if (contextoIdioma) identificacao.append(nome, contextoIdioma, estadoMateria, progresso);
             else identificacao.append(nome, estadoMateria, progresso);
             const blocos = contexto.blocos.filter(bloco => bloco.projetoMateriaId === meta.projetoMateriaId);
@@ -776,8 +865,9 @@
                     const estadoBloco = document.createElement('small');
                     estadoBloco.className = 'bloco-estado visually-hidden';
                     estadoBloco.textContent = concluido ? '✓ Concluído' : aplicado > 0 ? 'Em andamento' : 'A estudar';
-                    const indicador = criarIndicadorProgresso('bloco', textoTempoRegistrado(progressoBloco), aplicado,
-                        bloco.metaSegundos, `Progresso de ${meta.materia} na sessão ${indice + 1}: ${textoTempoRegistrado(progressoBloco)}`);
+                    const tempoBloco = textoTempoRegistrado(progressoBloco, indice === blocos.length - 1 ? meta.excedenteSegundos : 0);
+                    const indicador = criarIndicadorProgresso('bloco', tempoBloco, aplicado,
+                        bloco.metaSegundos, `Progresso de ${meta.materia} na sessão ${indice + 1}: ${tempoBloco}`);
                     indicador.querySelector('small').classList.add('bloco-tempo-restante');
                     indicador.querySelector('progress').classList.add('bloco-progresso');
                     linha.append(nomeBloco, estadoBloco, indicador);
@@ -796,7 +886,7 @@
                 tipo: 'estudo',
                 projetoMateriaId: meta.projetoMateriaId,
                 diaJornada: contexto.diaJornada,
-                registroManual: contexto.situacaoTemporal === 'passado',
+                situacaoTemporal: contexto.situacaoTemporal,
                 dataEstudo: contexto.dataPrevista
             }, meta.completo ? null : () => concluirMateria(meta, contexto)));
             {
@@ -987,7 +1077,7 @@
             );
             const acoes = criarAcoesCronometro(materia, { tipo: 'estudo', projetoId: contexto.projetoId,
                 projetoMateriaId: extra.projetoMateriaId, blocoId: extra.blocoId, blocoExtraId: extra.blocoId,
-                diaJornada: extra.diaJornada, registroManual: contexto.estado.situacaoTemporal === 'passado', dataEstudo: extra.dataOrigem });
+                diaJornada: extra.diaJornada, situacaoTemporal: contexto.estado.situacaoTemporal, dataEstudo: extra.dataOrigem });
             if (contexto.estado.estudoExtra && contexto.estado.situacaoTemporal === 'futuro') acoes.replaceChildren();
             const bloco = { ...extra, materia };
             acoes.prepend(window.NotasBlocos.criarBotao(bloco, { diaJornada: extra.diaJornada, numero: 1 }));
@@ -1028,9 +1118,9 @@
             });
     }
 
-    function textoTempoRegistrado(meta) {
+    function textoTempoRegistrado(meta, excedente = 0) {
         const minutos = segundos => (segundos / 60).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
-        return `${minutos(meta.pontosAplicadosSegundos)} / ${minutos(meta.metaSegundos)} min`;
+        return `${minutos(meta.pontosAplicadosSegundos + excedente)} / ${minutos(meta.metaSegundos)} min`;
     }
 
     function criarIndicadorProgresso(tipo, texto, valor, maximo, descricao) {
@@ -1261,14 +1351,18 @@
     function criarAcoesCronometro(materia, opcoes = {}, aoConcluir = null) {
         const acoes = document.createElement('span');
         acoes.className = 'materia-cronometro-acoes';
-        const inicio = opcoes.registroManual
-            ? criarBotaoCronometro('manual', `Registrar tempo passado de ${materia}`, () => window.CronometroEstudos?.abrirRegistroManual(opcoes.projetoMateriaId, opcoes))
-            : criarBotaoCronometro('play', `Iniciar cronômetro para ${materia}`, () => {
+        const passado = opcoes.situacaoTemporal === 'passado';
+        if (!passado) {
+            acoes.append(criarBotaoCronometro('play', `Iniciar cronômetro para ${materia}`, () => {
                 const sucesso = window.CronometroEstudos?.iniciarMateria(opcoes.projetoMateriaId, opcoes);
                 if (sucesso !== false) centralizarCronometroMobile();
-            });
+            }));
+        }
+        if (passado || opcoes.situacaoTemporal === 'hoje') {
+            const rotulo = passado ? `Registrar tempo passado de ${materia}` : `Registrar tempo manualmente para ${materia}`;
+            acoes.append(criarBotaoCronometro('manual', rotulo, () => window.CronometroEstudos?.abrirRegistroManual(opcoes.projetoMateriaId, opcoes)));
+        }
         acoes.append(
-            inicio,
             criarBotaoCronometro('stop', `Parar cronômetro de ${materia}`, () => window.CronometroEstudos?.parar()),
             criarBotaoCronometro('registrar', `Registrar tempo de ${materia}`, () => window.CronometroEstudos?.registrarAtual())
         );
@@ -1279,7 +1373,8 @@
     }
 
     function criarIcone(nome) {
-        if (nome === 'registrar' || nome === 'manual') return window.IconesPixel.criar('salvar');
+        if (nome === 'registrar') return window.IconesPixel.criar('salvar');
+        if (nome === 'manual') return window.IconesPixel.criar('registroManual');
         if (nome === 'bloqueado' || nome === 'proximo') {
             const img = document.createElement('img');
             img.src = nome === 'bloqueado' ? 'img/icons/cadeado-fechado.png' : 'img/icons/cadeado-aberto.png';
@@ -1289,8 +1384,6 @@
         const desenhos = {
             play: '<path d="m8 5 11 7-11 7Z" fill="currentColor" stroke="none"/>',
             stop: '<rect x="6" y="6" width="12" height="12" rx="1" fill="currentColor" stroke="none"/>',
-            registrar: '<path d="M5 3h12l4 4v14H3V3h2Zm2 0v6h10V3M7 21v-8h10v8"/>',
-            manual: '<path d="M5 3h12l4 4v14H3V3h2Zm2 0v6h10V3M7 21v-8h10v8"/>',
             concluir: '<path d="m5 12 4 4L19 6"/>',
             bloqueado: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>',
             proximo: '<rect x="3" y="11" width="12" height="10" rx="2"/><path d="M6 11V6a6 6 0 0 1 12 0v2M9 15v3"/>',
@@ -1355,6 +1448,7 @@
     }
 
     async function concluirMateria(meta, contexto) {
+        const registradoEm = new Date();
         const salvarConclusao = () => {
             const progresso = window.EstudoStore.calcularProgressoPlano({
                 dados: lerObjeto('dadosExame'), materiaDoDia: lerObjeto('materiaDoDia'),
@@ -1363,8 +1457,7 @@
             });
             const dia = progresso.dias.find(d => d.dia === contexto.diaJornada);
             const atual = dia?.metasMaterias.find(m => m.chave === meta.chave);
-            if (dia?.desbloqueado && atual) concluirMateriaAtual(atual, { ...contexto,
-                dataPrevista: dia.dataPrevista, situacaoTemporal: dia.situacaoTemporal });
+            if (dia?.desbloqueado && atual) concluirMateriaAtual(atual, contexto, registradoEm);
         };
         if (window.HistoricoRepository) {
             try {
@@ -1374,14 +1467,13 @@
         }
         salvarConclusao();
     }
-    function concluirMateriaAtual(meta, contexto) {
+    function concluirMateriaAtual(meta, contexto, registradoEm) {
         if (!window.EstudoStore || meta.faltamSegundos <= 0) return;
         window.EstudoStore.registrarSessao({
             projetoId: contexto.projetoId,
             materia: meta.materia,
             projetoMateriaId: meta.projetoMateriaId,
-            ...(contexto.situacaoTemporal === 'passado'
-                ? window.EstudoStore.contextoDataEstudo(contexto.dataPrevista) : { inicio: new Date() }),
+            ...window.EstudoStore.contextoDataEstudo(window.CalendarioJornada.dataLocal(registradoEm), registradoEm),
             duracaoSegundos: meta.faltamSegundos,
             origem: 'conclusao-materia',
             tipo: 'estudo',
@@ -1426,9 +1518,6 @@
 
     function mostrarJornadaVazia() {
         contextoProgresso = null;
-        contextoProximoCiclo = null;
-        const bannerCiclo = document.getElementById('banner-proximo-ciclo');
-        if (bannerCiclo) bannerCiclo.hidden = true;
         document.getElementById('jornada-vazia').classList.remove('d-none');
         document.getElementById('painel-progresso').classList.add('d-none');
         document.getElementById('jornada-status').textContent = 'Complete as configurações para gerar os cards.';

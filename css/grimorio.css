@@ -1076,6 +1076,8 @@ dialog.dialogo-site::backdrop { background: rgb(0 0 0 / .65); }
 dialog.dialogo-site h2 { color: var(--texto-destaque, var(--pixel-ink)) !important; text-shadow: none !important; }
 dialog.dialogo-site p { color: var(--texto-comum, var(--pixel-ink)) !important; white-space: pre-line; overflow-wrap: anywhere; }
 .dialogo-site-erro:empty { display: none; }
+.dialogo-site-opcoes { list-style: none; display: grid; gap: 8px; margin: 0 0 16px; padding: 0; }
+.dialogo-site-opcoes :is(button, p) { width: 100%; text-align: left; margin: 0; }
 .dialogo-site-acoes { display: flex; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
 html body dialog.dialogo-site.dialogo-site.dialogo-site button { min-height: 44px; padding: 10px 14px; color: var(--texto-comum, var(--pixel-ink)) !important; background: var(--pixel-surface) !important; border: 2px solid var(--pixel-bronze) !important; text-shadow: none !important; white-space: normal; }
 html body dialog.dialogo-site.dialogo-site.dialogo-site button:is(:hover,:focus-visible) { color: var(--texto-comum, var(--pixel-ink)) !important; background: var(--pixel-surface-alt) !important; }

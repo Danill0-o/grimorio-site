@@ -10,24 +10,28 @@
     function chaveMateria(item) { return exigir(item?.projetoMateriaId, 'projetoMateriaId'); }
     function identificarPlano(plano) {
         const dados = ler('dadosExame', {});
+        const versoes = ler('planosIdentidadeV1', []);
+        prepararIdentidadePlano(plano, dados, ler('objetosNormalizados', []), versoes, id => {
+            window.MateriasStore.obterProjetoMateria(id, dados.projetoId);
+        });
+        const texto = JSON.stringify(versoes);
+        if (storage().getItem('planosIdentidadeV1') !== texto) storage().setItem('planosIdentidadeV1', texto);
+        return plano;
+    }
+    function prepararIdentidadePlano(plano, dados, materias, versoes, conferirMateria) {
         const projetoId = exigir(dados.projetoId, 'projetoId');
         const dias = Object.entries(plano);
         const assinatura = JSON.stringify([...(dados.planoVersaoId ? [dados.planoVersaoId] : []), dados.estudoPorBloco, dados.carga_horaria_disponivel,
-            ler('objetosNormalizados', []).map(m => [chaveMateria(m), m.questoesEmPorcentagem]),
+            materias.map(m => [chaveMateria(m), m.questoesEmPorcentagem]),
             dias.map(([dia, blocos]) => [dia, blocos.map(b => Number.isInteger(b.metaSegundos) ? [chaveMateria(b), b.metaSegundos] : chaveMateria(b))])]);
-        const versoes = ler('planosIdentidadeV1', []);
         if (!Array.isArray(versoes)) throw new Error('Integridade: versões de blocos inválidas');
         let versao = versoes.find(p => p.assinatura === assinatura);
         if (!versao) { versao = { assinatura, blocos: {} }; versoes.push(versao); }
         dias.forEach(([dia, blocos]) => blocos.forEach((bloco, i) => {
-            window.MateriasStore.obterProjetoMateria(chaveMateria(bloco), projetoId);
+            conferirMateria(chaveMateria(bloco));
             bloco.projetoId = projetoId;
             bloco.blocoId = versao.blocos[`${dia}:${i}`] ||= `bloco-${crypto.randomUUID()}`;
         }));
-        // Registro em uma chave: commit atômico e estabilidade após retry/recarga.
-        const texto = JSON.stringify(versoes);
-        if (storage().getItem('planosIdentidadeV1') !== texto) storage().setItem('planosIdentidadeV1', texto);
-        return plano;
     }
     function vinculosSessao(dados) {
         const projetoId = exigir(dados.projetoId, 'projetoId');
@@ -49,6 +53,6 @@
         if (dados.blocoId && candidatos.length && !candidatos.some(b => b.blocoId === dados.blocoId)) throw new Error('Integridade: bloco pertence a outra participação');
         return { projetoId, projetoMateriaId, blocoId: dados.blocoId || (candidatos.length === 1 ? candidatos[0].blocoId : null) };
     }
-    window.IdentidadeStore = { garantirProjeto, identificarPlano, vinculosSessao, chaveMateria,
+    window.IdentidadeStore = { garantirProjeto, identificarPlano, prepararIdentidadePlano, vinculosSessao, chaveMateria,
         nomeMateria: id => { const p = window.MateriasStore.obterProjetoMateria(id); return p.nomeExibicao ?? window.MateriasStore.resolverMateriaGlobal(p.materiaGlobalId).nomeCanonico; } };
 })();

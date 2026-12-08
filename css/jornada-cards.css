@@ -17,6 +17,7 @@
 .jornada-page #jornada-cards .dia-card-concluido { border-top-color: #416b53; }
 .jornada-page #jornada-cards .dia-card-bloqueado { border-top-style: dashed; }
 .dia-card-cabecalho { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.dia-card[data-somente-praticas] .dia-card-cabecalho { flex-wrap: wrap; }
 .jornada-page .dia-card-cabecalho h3 { margin: 0 !important; flex: 1; text-align: left; font-size: 1.2rem; line-height: 1.4; }
 .jornada-page .dia-card-cabecalho .dia-card-badge,
 .jornada-page .dia-card-calendario {
@@ -27,6 +28,7 @@
 .jornada-icone { width: 20px; height: 20px; flex-shrink: 0; vertical-align: middle; }
 .jornada-page .dia-bloqueio-aviso { margin: 0 0 10px; font-size: .85rem; line-height: 1.4; }
 .jornada-page .dia-lista { margin: 0; gap: 8px; }
+.jornada-page .dia-lista + .dia-extras { margin-block-start: 8px; }
 .jornada-page .dia-lista .dia-materia-item {
     box-sizing: border-box;
     display: grid;
@@ -260,7 +262,6 @@
     border-radius: 6px;
     padding: .4rem;
 }
-.dia-extras { margin-top: .75rem; }
 .estudo-extra .bloco-topico { overflow-wrap: anywhere; }
 .estudo-extra .materia-cronometro-botao.d-none { display: none !important; }
 .jornada-page .cronometro-display.cronometro-em-destaque {
@@ -466,44 +467,17 @@
     margin: -2px 0 2px;
 }
 
-.jornada-page .banner-proximo-ciclo {
-    border-color: var(--pixel-gold);
+.jornada-page .dia-ciclo-rotulo { margin: 0 0 6px; font-size: .85rem; color: var(--texto-secundario); }
+.jornada-page .ciclo-novo-card {
+    padding: 14px;
+    border: 2px solid var(--pixel-bronze);
     background: var(--pixel-surface-elevated);
     color: var(--texto-comum);
+    box-shadow: 2px 2px 0 var(--pixel-shadow);
 }
-
-.jornada-page .banner-proximo-ciclo-corpo {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-}
-
-.jornada-page .banner-proximo-ciclo-corpo > div:first-child {
-    flex: 1 1 260px;
-    min-width: 0;
-}
-
-.jornada-page .banner-proximo-ciclo-acoes {
-    flex: 0 0 auto;
-}
-
-.jornada-page #banner-proximo-ciclo-resumo {
-    color: var(--texto-secundario);
-}
-
-.jornada-page #btn-iniciar-proximo-ciclo {
-    min-height: 44px;
-    padding: 10px 18px;
-    background: var(--pixel-btn-bg);
-    color: var(--pixel-btn-text);
-    border: 2px solid var(--pixel-border-outer);
-    font-weight: 700;
-}
-
-.jornada-page #btn-iniciar-proximo-ciclo:hover,
-.jornada-page #btn-iniciar-proximo-ciclo:focus-visible {
-    background: var(--pixel-btn-hover);
-    color: var(--pixel-btn-text);
-}
+.jornada-page .novo-ciclo-form { display: grid; gap: 10px; }
+.jornada-page .novo-ciclo-form label:not([hidden]) { display: grid; gap: 4px; }
+.jornada-page .novo-ciclo-form :is(select, input) { min-width: 0; max-width: 100%; min-height: 44px; }
+.jornada-page .novo-ciclo-form button { min-height: 44px; }
+.jornada-page .novo-ciclo-form [role="status"] { margin: 0; color: var(--texto-comum); }
+.jornada-page .novo-ciclo-form [role="status"]:empty { display: none; }

@@ -22,11 +22,45 @@ window.criarBotaoExcluirMateria = (id, nome) => {
 document.addEventListener('DOMContentLoaded',()=>{
  const menu=document.getElementById('jornada-menu-aberto');if(!menu)return;
  const pagina=location.pathname.split('/').pop();
- if(['agenda.html','calendario.html','pesomateria.html'].includes(pagina)&&window.ProjetosStore?.temAtual()&&window.MateriasStore?.projetoPrecisaReplanejar(window.ProjetosStore.idAtual())){location.replace('index.html?editar=1');return;}
- window.addEventListener('storage',event=>{if(event.key==='materiasDominioV1'&&['agenda.html','calendario.html','pesomateria.html'].includes(pagina)&&window.MateriasStore?.projetoPrecisaReplanejar(window.ProjetosStore.idAtual()))location.replace('index.html?editar=1');});
+ const lerJson=chave=>{try{return JSON.parse(localStorage.getItem(chave)||'null');}catch(_){return null;}};
+ const dadosProjeto=id=>lerJson(`projetoV1:${id}:dadosExame`);
+ const precisaEditar=()=>{
+  const id=window.ProjetosStore?.idAtual();
+  return ['agenda.html','calendario.html','pesomateria.html'].includes(pagina)&&id
+   &&!window.ProjetosStore.cicloEncerrado(dadosProjeto(id))&&window.MateriasStore?.projetoPrecisaReplanejar(id);
+ };
+ if(precisaEditar()){location.replace('index.html?editar=1');return;}
+ window.addEventListener('storage',event=>{if(event.key==='materiasDominioV1'&&precisaEditar())location.replace('index.html?editar=1');});
  if(['agenda.html','calendario.html'].includes(pagina)&&!window.ProjetosStore?.temAtual()){location.replace('home.html');return;}
  const nav=menu.querySelector('nav');
- const lerJson=chave=>{try{return JSON.parse(localStorage.getItem(chave)||'null');}catch(_){return null;}};
+ nav?.addEventListener('click', async evento => {
+  if(evento.defaultPrevented || evento.button !== 0 || evento.metaKey || evento.ctrlKey || evento.shiftKey || evento.altKey) return;
+  if(!evento.target.closest('a[href="index.html?editar=1"]')) return;
+  const projetoId = window.ProjetosStore?.idAtual();
+  const dados = dadosProjeto(projetoId);
+  if(!dados?.serieId) return;
+  evento.preventDefault();
+  const abrirEdicao = async id => {
+   await window.ProjetosOffline?.trocar(id);
+   window.ProjetosStore.validarEdicaoDoCiclo(id);
+   window.ProjetosStore.selecionar(id);
+   location.assign('index.html?editar=1');
+  };
+  try {
+   const ciclos = window.ProjetosStore.listarCiclosDaSerie(dados.serieId);
+   const editaveis = ciclos.filter(ciclo => !window.ProjetosStore.cicloEncerrado(ciclo.dados));
+   if(editaveis.length === 1) await abrirEdicao(editaveis[0].id);
+   else if (!editaveis.length) await window.Dialogos.avisar({ titulo: 'Planos encerrados',
+    mensagem: 'Os ciclos desta série continuam disponíveis para consulta e registros de estudo.' });
+   else await window.Dialogos.escolher({ titulo: 'Editar projeto', mensagem: 'Escolha qual ciclo deseja editar.',
+    opcoes: ciclos.map(ciclo => {
+     const texto = `Ciclo ${ciclo.cicloNumero} · ${ciclo.dados.dataInicioF} a ${ciclo.dados.dataFinalF}`;
+     return editaveis.includes(ciclo) ? { texto, acao: () => abrirEdicao(ciclo.id) } : { texto: `${texto} · Plano encerrado` };
+    }) });
+  } catch (e) {
+   await window.Dialogos.avisar({ titulo: 'Não foi possível abrir a edição', mensagem: e.message });
+  }
+ });
  const obterProjetoAtivoComPlano=()=>{
   if(!window.ProjetosStore?.temAtual?.())return null;
   if(pagina==='index.html'&&/novo/.test(location.search))return null;

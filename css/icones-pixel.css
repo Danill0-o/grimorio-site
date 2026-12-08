@@ -1,5 +1,5 @@
 /* Grade de ícones independente do tamanho/estilo dos botões existentes. */
-img.icone-pixel { display: inline-block; width: 24px; height: 24px; flex: 0 0 24px; object-fit: contain; vertical-align: middle; image-rendering: pixelated; pointer-events: none; }
+img.icone-pixel { display: inline-block; width: 36px; height: 36px; flex: 0 0 24px; object-fit: contain; vertical-align: middle; image-rendering: pixelated; pointer-events: none; }
 img.icone-pixel-anotar { width: 36px; min-width: 36px; height: 36px; flex: 0 0 36px; }
 img.icone-pixel-excluir, .materia-excluir-icone img, .jornada-page .extra-excluir-icone { width: 33.75px; min-width: 33.75px; height: 33.75px; flex: 0 0 33.75px; object-fit: contain; image-rendering: pixelated; filter: none !important; }
 .jornada-page[data-tema-pixel="arcano"] .extra-excluir-icone, [data-tema-pixel="arcano"] .jornada-page .extra-excluir-icone, [data-tema-pixel="arcano"] .materia-excluir-icone img { filter: none !important; }

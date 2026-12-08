@@ -2,7 +2,7 @@
 (function () {
     'use strict';
     let sequencia = 0;
-    function abrir({ titulo, mensagem, confirmar = 'Confirmar', acao, alternativa, informativo = false,
+    function abrir({ titulo, mensagem, confirmar = 'Confirmar', acao, alternativa, opcoes, informativo = false,
         cancelar: rotuloCancelar = 'Cancelar', aoCancelar }) {
         const existente = document.querySelector('dialog.dialogo-site[open]');
         if (existente) { existente.querySelector('button')?.focus(); return Promise.resolve(false); }
@@ -23,7 +23,7 @@
         const executar = async callback => {
             if (ocupado) return;
             ocupado = true; erro.textContent = '';
-            const botoes = [...acoes.querySelectorAll('button')]; botoes.forEach(b => { b.disabled = true; });
+            const botoes = [...dialogo.querySelectorAll('button:not(:disabled)')]; botoes.forEach(b => { b.disabled = true; });
             try {
                 if (await callback() === false) throw new Error('Não foi possível concluir. Confira a sessão e tente novamente.');
                 resultado = true; dialogo.close();
@@ -34,7 +34,22 @@
             const b = document.createElement('button'); b.type = 'button'; b.textContent = alternativa.texto; b.dataset.alternativa = '';
             b.addEventListener('click', () => executar(alternativa.acao)); acoes.append(b);
         }
-        if (!informativo) {
+        if (opcoes) {
+            const lista = document.createElement('ul');
+            for (const opcao of opcoes) {
+                const item = document.createElement('li');
+                const controle = document.createElement(opcao.acao ? 'button' : 'p');
+                controle.textContent = opcao.texto;
+                if (opcao.acao) {
+                    controle.type = 'button';
+                    controle.addEventListener('click', () => executar(opcao.acao));
+                }
+                item.append(controle);
+                lista.append(item);
+            }
+            lista.className = 'dialogo-site-opcoes';
+            dialogo.insertBefore(lista, erro);
+        } else if (!informativo) {
             const b = document.createElement('button'); b.type = 'button'; b.textContent = confirmar; b.dataset.confirmar = '';
             b.addEventListener('click', () => executar(acao)); acoes.append(b);
         }
@@ -49,5 +64,5 @@
         }, { once: true }));
         dialogo.showModal(); cancelar.focus(); return fechou;
     }
-    window.Dialogos = Object.freeze({ confirmar: abrir, avisar: opcoes => abrir({ ...opcoes, informativo: true }) });
+    window.Dialogos = Object.freeze({ confirmar: abrir, escolher: abrir, avisar: opcoes => abrir({ ...opcoes, informativo: true }) });
 })();

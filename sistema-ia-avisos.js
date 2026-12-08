@@ -650,6 +650,7 @@
                 const duplo = indice === combo.passos.length - 1;
                 if (agora - ultimoGesto > (duplo ? 350 : combo.janela)) indice = 0;
                 combo.indice = gesto === combo.passos[indice] ? indice + 1 : Number(gesto === combo.passos[0]);
+                if (gesto === 'toque' && combo.indice === combo.passos.length - 1) bloquearCliqueAte = agora + 350;
                 if (combo.indice === combo.passos.length) {
                     bloquearCliqueAte = agora + 450;
                     combo.indice = 0;

@@ -16,6 +16,7 @@
     let tipoProjetoDialogo = 'concurso';
     let cadernoDialogo, cadernoBusca, cadernoFiltroMateria, cadernoFiltroVisao, cadernoToggleOcultar, cadernoLista, cadernoStatus, cadernoOrigemFoco;
     let cadernoOcultarSignificados = false;
+    let ciclosDoCaderno = [];
 
     const normalizarBusca = valor => String(valor || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR');
 
@@ -627,9 +628,16 @@
                 : tipoProjeto === 'materia-unica' ? 'Só conceitos-chave'
                 : 'Só vocabulário';
         }
-        const todas = listarDoProjeto(projetoId);
+        const ciclos = ciclosDoCaderno.length ? ciclosDoCaderno : [{ projetoId, deslocamento: 0 }];
+        const todas = ciclos.flatMap(ciclo => listarDoProjeto(ciclo.projetoId)
+            .map(item => ({ ...item, deslocamento: ciclo.deslocamento, cicloNumero: ciclo.numero,
+                data: ciclo.datas?.[item.diaJornada] || (item.diaJornada.startsWith('folga-') ? item.diaJornada.slice(6) : '') }))
+            .sort((a, b) => a.data.localeCompare(b.data)));
         const materias = new Map();
-        for (const item of todas) materias.set(item.projetoMateriaId, item.materia);
+        for (const item of todas) {
+            const nome = ciclos.length > 1 ? `${item.materia} · Ciclo ${item.cicloNumero}` : item.materia;
+            materias.set(item.projetoMateriaId, nome);
+        }
         const selAtual = cadernoFiltroMateria.value;
         cadernoFiltroMateria.replaceChildren(
             new Option(tipoProjeto === 'idioma' ? 'Todas as habilidades' : 'Todas as matérias', ''),
@@ -691,7 +699,7 @@
             const topo = document.createElement('div');
             topo.className = 'caderno-entrada-topo';
             const titulo = document.createElement('h3');
-            const diaTexto = item.diaJornada ? String(item.diaJornada).replace(/^dia(\d+)$/, 'Dia $1') : 'Sessão';
+            const diaTexto = item.diaJornada ? item.diaJornada.replace(/^dia(\d+)$/, (_, dia) => `Dia ${Number(dia) + item.deslocamento}`) : 'Sessão';
             titulo.textContent = `${diaTexto} · ${item.materia}`;
             topo.append(titulo);
 
@@ -703,7 +711,9 @@
                 ir.setAttribute('aria-label', `Abrir ${diaTexto} (${item.materia}) na Jornada`);
                 ir.addEventListener('click', () => {
                     cadernoDialogo.close();
-                    window.dispatchEvent(new CustomEvent('caderno:ir-para-dia', { detail: { diaJornada: item.diaJornada } }));
+                    window.dispatchEvent(new CustomEvent('caderno:ir-para-dia', {
+                        detail: { diaJornada: item.diaJornada, projetoId: item.projetoId }
+                    }));
                 });
                 topo.append(ir);
             }
@@ -731,9 +741,10 @@
         }));
     }
 
-    function abrirCadernoProjeto(origemFoco = null) {
+    function abrirCadernoProjeto(origemFoco = null, ciclos = []) {
         if (!cadernoDialogo) montarCadernoProjeto();
         cadernoOrigemFoco = origemFoco || document.activeElement;
+        ciclosDoCaderno = ciclos;
         renderizarCadernoProjeto();
         cadernoDialogo.showModal();
         cadernoBusca.focus();

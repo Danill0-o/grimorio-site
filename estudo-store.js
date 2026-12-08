@@ -415,7 +415,8 @@
                 const saldoHerdado = segundosHerdados.get(chave) || 0;
                 const creditoHerdado = Math.min(metaSegundos, saldoHerdado);
                 if (creditoHerdado) segundosHerdados.set(chave, saldoHerdado - creditoHerdado);
-                const creditoDoDia = Math.min(metaSegundos - creditoHerdado, segundosPorDia.get(dia)?.get(chave) || 0);
+                const segundosDoDia = segundosPorDia.get(dia)?.get(chave) || 0;
+                const creditoDoDia = Math.min(metaSegundos - creditoHerdado, segundosDoDia);
                 const pontosAplicadosSegundos = creditoHerdado + creditoDoDia;
                 const faltamSegundos = Math.max(0, metaSegundos - pontosAplicadosSegundos);
                 aparicoesProcessadas[chave] = processadasAte;
@@ -425,6 +426,7 @@
                     projetoMateriaId: materia?.projetoMateriaId,
                     metaSegundos,
                     pontosAplicadosSegundos,
+                    excedenteSegundos: segundosDoDia - creditoDoDia,
                     faltamSegundos,
                     meta: metaSegundos / 60,
                     pontosAplicados: pontosAplicadosSegundos / 60,

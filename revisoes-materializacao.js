@@ -27,8 +27,11 @@
             const candidatas = sessao.blocoId ? (vinculada ? [vinculada] : [])
                 : porParticipacao.get(JSON.stringify([dia, sessao.projetoMateriaId])) || [];
             if (!conclusao && candidatas.length !== 1) continue;
+            // A conclusão direta mantém o card de origem, mesmo registrada em outra data.
+            const dataOrigem = sessao.origem === 'conclusao-materia' && sessao.diaJornada && sessao.precisaoInicio === 'dia'
+                ? mapa.porDia[dia] : dataEstudo;
             for (const origem of candidatas) {
-                if (origem.projetoMateriaId !== sessao.projetoMateriaId || (!sessao.blocoId && origem.dataOrigem !== dataEstudo)) continue;
+                if (origem.projetoMateriaId !== sessao.projetoMateriaId || (!sessao.blocoId && origem.dataOrigem !== dataOrigem)) continue;
                 origem.registros.push({ dataRegistro, segundos: sessao.duracaoSegundos, conclusao });
             }
         }

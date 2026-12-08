@@ -17,10 +17,10 @@
     width: max-content;
     overflow: visible;
     gap: var(--carta-gap);
-    padding: 40px calc(var(--margem-carta) + var(--passo-carta)) 34px var(--margem-carta);
+    padding: 40px var(--margem-carta) 34px var(--margem-carta);
     perspective: none;
 }
-#jornada-cards .dia-card {
+#jornada-cards :is(.dia-card, .ciclo-novo-card) {
     box-sizing: border-box;
     width: var(--carta-largura);
     flex-basis: var(--carta-largura);
@@ -56,7 +56,7 @@
     #jornada-viewport { --carta-largura: min(300px, calc(90vw - 26px)); --carta-gap: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
-    #jornada-cards .dia-card { animation: none !important; transition: none !important; }
+    #jornada-cards :is(.dia-card, .ciclo-novo-card) { animation: none !important; transition: none !important; }
     #jornada-cards .dia-card:not(.dia-card-selecionado) { transform: translateY(20px) scale(.95) !important; }
     #jornada-cards .dia-card-selecionado { transform: none !important; }
 }

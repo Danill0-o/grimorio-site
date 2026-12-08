@@ -9,20 +9,11 @@ function formatarDuracaoPlanejamento(minutos) {
     return `${mins}min`;
 }
 
-function renderizarGraficoPlanejamento() {
-    const container = document.getElementById('grafico-pesos-planejamento');
-    if (!container || !window.GraficoRosca) return;
-    const objetosNormalizados = lerArrayLocalStorage('objetosNormalizados');
-    if (!objetosNormalizados.length) {
-        const bloco = container.closest('.planejamento-grafico');
-        if (bloco) bloco.hidden = true;
-        return;
-    }
-    const distribuicao = lerArrayLocalStorage('lista_distribuicao_materias');
+function itensPesosPlanejamento({ materias, distribuicao, plano }) {
     const porId = new Map(distribuicao.map(item => [item.projetoMateriaId, Number(item.Materia_distribuida) || 0]));
     const porNome = new Map(distribuicao.map(item => [item.Materia, Number(item.Materia_distribuida) || 0]));
     const minutosPlano = new Map();
-    Object.values(lerObjetoLocalStorage('materiaDoDia') || {}).forEach(blocos => {
+    Object.values(plano).forEach(blocos => {
         if (!Array.isArray(blocos)) return;
         blocos.forEach(bloco => {
             const chave = bloco.projetoMateriaId || bloco.materia;
@@ -31,7 +22,7 @@ function renderizarGraficoPlanejamento() {
         });
     });
 
-    const itens = objetosNormalizados.map(objeto => {
+    return materias.map(objeto => {
         const pesoPct = Number(String(objeto.questoesEmPorcentagem).replace(',', '.').replace('%', '')) || 0;
         const peso = Number(objeto.pesoQuestoes) || pesoPct;
         const minutos = porId.has(objeto.projetoMateriaId)
@@ -46,8 +37,17 @@ function renderizarGraficoPlanejamento() {
             valorTexto: formatarDuracaoPlanejamento(minutos)
         };
     });
+}
+
+function renderizarGraficoPlanejamento(ciclo) {
+    const container = document.getElementById('grafico-pesos-planejamento');
+    if (!container || !window.GraficoRosca) return;
+    const secaoGrafico = container.closest('.planejamento-grafico');
+    if (secaoGrafico) secaoGrafico.hidden = !ciclo.materias.length;
+    if (!ciclo.materias.length) return;
+    const itens = itensPesosPlanejamento(ciclo);
     const totalMinutos = itens.reduce((soma, item) => soma + item.minutos, 0);
-    const dadosExame = lerObjetoLocalStorage('dadosExame');
+    const dadosExame = ciclo.dados;
     const tipoProjeto = window.ProjetosModo?.obterTipoProjeto?.(dadosExame)
         || (dadosExame?.tipoProjeto === 'idioma' || dadosExame?.tipoProjeto === 'materia-unica' ? dadosExame.tipoProjeto : 'concurso');
     const subtituloPagina = document.getElementById('planejamento-subtitulo');
@@ -58,7 +58,6 @@ function renderizarGraficoPlanejamento() {
                 ? 'Consulte a carga horária planejada para sua matéria neste ciclo.'
                 : 'Consulte a divisão das matérias e sua meta de carga horária sempre que precisar.';
     }
-    const secaoGrafico = container.closest('.planejamento-grafico');
     const textosGrafico = tipoProjeto === 'idioma'
         ? {
             titulo: 'Distribuição entre habilidades',
@@ -89,27 +88,18 @@ function renderizarGraficoPlanejamento() {
         centroValor: formatarDuracaoPlanejamento(totalMinutos),
         itens
     });
-    renderizarGraficoCargaPlanejamento(totalMinutos);
+    renderizarGraficoCargaPlanejamento(calcularCargaPlanejamento(ciclo, totalMinutos));
 }
 
-function renderizarGraficoCargaPlanejamento(totalMinutosTeoria) {
-    const secao = document.getElementById('carga-diaria-previa');
-    const alvo = document.getElementById('carga-diaria-grafico') || secao;
-    if (!secao || !alvo || !window.GraficoRosca) return;
-    const dadosExame = lerObjetoLocalStorage('dadosExame');
-    const materiaDoDia = lerObjetoLocalStorage('materiaDoDia') || {};
-    if (!dadosExame) {
-        secao.hidden = true;
-        alvo.replaceChildren();
-        return;
-    }
-
+function calcularCargaPlanejamento(ciclo, totalMinutosTeoria) {
+    const { dados: dadosExame, plano: materiaDoDia } = ciclo;
     let teoriaSegundos = 0;
     const blocos = Object.values(materiaDoDia).flat();
     if (blocos.some(b => Number.isFinite(Number(b?.metaSegundos)))) {
         teoriaSegundos = blocos.reduce((soma, b) => soma + (Number(b?.metaSegundos) || 0), 0);
     } else {
-        teoriaSegundos = Math.round((Number(totalMinutosTeoria) || 0) * 60);
+        const minutos = totalMinutosTeoria ?? itensPesosPlanejamento(ciclo).reduce((soma, item) => soma + item.minutos, 0);
+        teoriaSegundos = Math.round(minutos * 60);
     }
 
     let revisoesSegundos = 0;
@@ -150,6 +140,15 @@ function renderizarGraficoCargaPlanejamento(totalMinutosTeoria) {
 
     const praticasTotalSegundos = praticasNaCargaSegundos + praticasExtrasSegundos;
     const totalGeralSegundos = teoriaSegundos + revisoesSegundos + praticasTotalSegundos;
+    return { teoriaSegundos, revisoesSegundos, praticasNaCargaSegundos, praticasExtrasSegundos, praticasTotalSegundos, totalGeralSegundos };
+}
+
+function renderizarGraficoCargaPlanejamento(carga) {
+    const secao = document.getElementById('carga-diaria-previa');
+    const alvo = document.getElementById('carga-diaria-grafico') || secao;
+    if (!secao || !alvo || !window.GraficoRosca) return;
+    const { teoriaSegundos, revisoesSegundos, praticasNaCargaSegundos, praticasExtrasSegundos, praticasTotalSegundos, totalGeralSegundos } = carga;
+    const totalPlanejado = formatarDuracaoPlanejamento(totalGeralSegundos / 60);
     const subtextoPraticas = praticasNaCargaSegundos > 0 && praticasExtrasSegundos > 0
         ? `${formatarDuracaoPlanejamento(praticasNaCargaSegundos / 60)} no tempo diário · ${formatarDuracaoPlanejamento(praticasExtrasSegundos / 60)} adicionais`
         : praticasExtrasSegundos > 0 ? 'Adicionais ao tempo diário' : '';
@@ -161,7 +160,7 @@ function renderizarGraficoCargaPlanejamento(totalMinutosTeoria) {
         tituloId: 'carga-diaria-grafico-titulo',
         ariaLabel: 'Distribuição da carga horária entre teoria, revisões e atividades práticas.',
         centroRotulo: 'Total planejado',
-        centroValor: formatarDuracaoPlanejamento(totalGeralSegundos / 60),
+        centroValor: totalPlanejado,
         vazio: 'Sem carga horária prevista para exibir no gráfico.',
         itens: [
             {
@@ -186,6 +185,24 @@ function renderizarGraficoCargaPlanejamento(totalMinutosTeoria) {
         ]
     });
     secao.hidden = false;
+}
+
+function iniciarGraficosPlanejamento() {
+    const dados = lerObjetoLocalStorage('dadosExame');
+    if (!dados) return;
+    const ciclos = dados.serieId ? window.ProjetosStore.listarCiclosDaSerie(dados.serieId) : [];
+    if (ciclos.length < 2) {
+        const ciclo = { dados, materias: lerArrayLocalStorage('objetosNormalizados'),
+            distribuicao: lerArrayLocalStorage('lista_distribuicao_materias'), plano: lerObjetoLocalStorage('materiaDoDia') || {} };
+        renderizarGraficoPlanejamento(ciclo);
+        return;
+    }
+    const seletor = document.getElementById('planejamento-ciclo');
+    seletor.replaceChildren(...ciclos.map(ciclo => new Option(`Ciclo ${ciclo.cicloNumero}`, ciclo.id)));
+    seletor.value = dados.projetoId;
+    seletor.closest('[data-planejamento-ciclos]').hidden = false;
+    seletor.addEventListener('change', () => renderizarGraficoPlanejamento(ciclos.find(ciclo => ciclo.id === seletor.value)));
+    renderizarGraficoPlanejamento(ciclos.find(ciclo => ciclo.id === seletor.value));
 }
 
 class conteudoProgramatico {
@@ -633,10 +650,12 @@ function copiaParaPesoMateria (){ //incompleta
             tabela.appendChild(novaLinha);
         }
     }
-    distribui_materias()
-    sortMaterias();
+    if (!lerObjetoLocalStorage('dadosExame')?.serieId) {
+        distribui_materias();
+        sortMaterias();
+    }
     atualizarResumoPlanejamento();
-    renderizarGraficoPlanejamento();
+    iniciarGraficosPlanejamento();
 };
 function fillTotalQuestoes() {
     totalQuestoes = objetosSalvos.reduce((total, objeto) => total + objeto.Nquestoes, 0);
@@ -648,6 +667,7 @@ function fillTotalQuestoes() {
     }};
 };
 async function salvarObjetos() {
+    window.ProjetosStore?.validarEdicaoDoCiclo?.();
     window.cadastroSalvando = (window.cadastroSalvando || 0) + 1;
     try {
     const entradas = [];
@@ -683,9 +703,14 @@ async function salvarObjetos() {
     } finally { window.cadastroSalvando--; }
 };
 function normalizaQuestoes(objetosSalvos) {
-    objetosNormalizados = [];
-    somaDasQuestoesNormalizadas = 0;
-    porcentagemQuestoesNormalizadas = 0;
+    const calculo = calcularPesosMaterias(objetosSalvos);
+    objetosNormalizados = calculo.objetosNormalizados;
+    (window.ProjetoStorage || localStorage).setItem('objetosNormalizados', JSON.stringify(objetosNormalizados));
+    (window.ProjetoStorage || localStorage).setItem('somaDasQuestoesNormalizadas', JSON.stringify(calculo.somaDasQuestoesNormalizadas));
+}
+function calcularPesosMaterias(objetosSalvos) {
+    const objetosNormalizados = [];
+    let somaDasQuestoesNormalizadas = 0;
     for (let i = 0; i < objetosSalvos.length; i++){
         const objetoQuestao = {
             Materia: objetosSalvos[i].Materia,
@@ -693,6 +718,7 @@ function normalizaQuestoes(objetosSalvos) {
             peso: objetosSalvos[i].peso,
             afinidade: objetosSalvos[i].afinidade,
         };
+        let pesoQuestoes;
         if (objetoQuestao.afinidade == 0.5) {
             pesoQuestoes = Math.ceil(objetoQuestao.Nquestoes * objetoQuestao.peso + objetoQuestao.Nquestoes * objetoQuestao.afinidade);
         } else if (objetoQuestao.afinidade == 1.5) {
@@ -710,15 +736,13 @@ function normalizaQuestoes(objetosSalvos) {
         objetosNormalizados.push(objetoQuestaoNormalizado)
     };
     for (let i = 0; i < objetosNormalizados.length; i++){ // Precisa alterar as casas decimais para a separação por vírgula!
-        porcentagemQuestoesNormalizadas = objetosNormalizados[i].pesoQuestoes/somaDasQuestoesNormalizadas;
+        let porcentagemQuestoesNormalizadas = objetosNormalizados[i].pesoQuestoes/somaDasQuestoesNormalizadas;
         porcentagemQuestoesNormalizadas = 100 * porcentagemQuestoesNormalizadas;
         porcentagemQuestoesNormalizadas = porcentagemQuestoesNormalizadas.toFixed(1);
         objetosNormalizados[i].questoesEmPorcentagem = porcentagemQuestoesNormalizadas;
     }
     objetosNormalizados.sort((a, b) => b.pesoQuestoes - a.pesoQuestoes );
-    (window.ProjetoStorage || localStorage).setItem('objetosNormalizados', JSON.stringify(objetosNormalizados));
-    (window.ProjetoStorage || localStorage).setItem('somaDasQuestoesNormalizadas', JSON.stringify(somaDasQuestoesNormalizadas));
-
+    return { objetosNormalizados, somaDasQuestoesNormalizadas };
 };
 function escondeBtn() {
     const checaTable = document.getElementById("table-body");
@@ -923,6 +947,13 @@ function sortMaterias({ reconstruir = false, cargaPlanejada = null } = {}) {
 
 function confirmarCargaDiaria(dados, materiaDoDia, { carga, projecao, missoes, politica }) {
     const storage = window.ProjetoStorage || localStorage;
+    const revisoesDoDia = montarRevisoesCargaDiaria(dados, materiaDoDia, { carga, projecao, missoes, politica });
+    storage.setItem('dadosExame', JSON.stringify(dados));
+    storage.setItem('revisoesDoDia', JSON.stringify(revisoesDoDia));
+    return revisoesDoDia;
+}
+
+function montarRevisoesCargaDiaria(dados, materiaDoDia, { carga, projecao, missoes, politica }) {
     const calendario = window.CalendarioJornada;
     const mapa = calendario.mapear(dados, Object.keys(materiaDoDia).length);
     const porIdProvisorio = new Map();
@@ -970,8 +1001,6 @@ function confirmarCargaDiaria(dados, materiaDoDia, { carga, projecao, missoes, p
         (revisoesDoDia[destino][calendario.grupoRevisao(grupo.chavePeriodo)] ||= {})[origem] = blocos;
     }
     dados.cargaDiariaPlano = { grupos, praticas: missoes };
-    storage.setItem('dadosExame', JSON.stringify(dados));
-    storage.setItem('revisoesDoDia', JSON.stringify(revisoesDoDia));
     return revisoesDoDia;
 }
 

@@ -50,13 +50,7 @@ async function escrever(pasta,nome,texto){const h=await pasta.getFileHandle(nome
 async function indice(pasta,id){try{const r=JSON.parse(await lerArquivo(pasta,`grimorio-${id}-indice.json`));if(r.versao!==1||r.projetoId!==id||!Array.isArray(r.geracoes)||r.geracoes.some(g=>!new RegExp('^grimorio-'+id+'-[a-z0-9-]+\\.json$').test(g.arquivo)||typeof g.hash!=='string'))throw Error('Índice de backups inválido.');return r;}catch(e){if(e.name==='NotFoundError')return {versao:1,projetoId:id,geracoes:[]};throw e;}}
 async function pastaPersistida(){return new Promise((resolve,reject)=>{const r=indexedDB.open('grimorioBackupPastaV1',1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('diretorio'))r.result.createObjectStore('diretorio');};r.onerror=()=>reject(r.error);r.onsuccess=()=>{const db=r.result,tx=db.transaction('diretorio','readonly'),q=tx.objectStore('diretorio').get('pastaFixa');q.onsuccess=()=>{resolve(q.result||null);db.close();};q.onerror=()=>reject(q.error);};});}
 async function permissao(pasta){if(pasta.queryPermission){let p=await pasta.queryPermission({mode:'readwrite'});if(p!=='granted')p=await pasta.requestPermission({mode:'readwrite'});if(p!=='granted')throw Error('Autorize a pasta de backup para salvar e descarregar projetos.');}}
-async function salvarInterno(id,descarregar){
- const pasta=await window.BackupLocal.obterPastaSalva();if(!pasta)return {modo:'sem-pasta',descarregado:false};
- verificarPendencias(id);await permissao(pasta);
- const dados=snapshot(id);if(!Object.keys(dados).length)return {modo:'vazio',descarregado:false};
- const registro=JSON.parse(dados[`projetoV1:${id}:registro`]||'null');if(!registro||registro.removido)throw Error('Projeto indisponível para backup offline.');
- const backup=window.BackupLocal.exportar();window.BackupLocal.validarBackup(backup);
- const assinatura=await hash(JSON.stringify(backup.armazenamento.localStorage));
+async function prepararGeracao(pasta,id,dados,backup,assinatura){
  let idx=await indice(pasta,id), ultima=idx.geracoes[0];const anteriores=[...idx.geracoes];
  // Cada geração contém um backup completo restaurável; o projeto tem seu próprio
  // índice e seu snapshot granular. Compartilhados nunca são substituídos na troca.
@@ -73,25 +67,66 @@ async function salvarInterno(id,descarregar){
  const backupHash=await hash(conteudo);
  const revisao=`${id}:${crypto.randomUUID()}`,s={projetoId:id,dados,hash:await hash(JSON.stringify(dados)),arquivo};
  await guardar(revisao,s);await conferir(await obter(revisao),id);
- verificarPendencias(id);
- // O lock exclusivo garante que nenhuma outra aba escreva entre captura/remoção.
- if(!iguais(snapshot(id),dados))throw Error('Projeto mudou durante o backup. Nenhum dado foi descarregado.');
- atualizarConfig({versao:1,projetos:{...configuracao.projetos,[id]:{revisao,arquivo,hash:s.hash,backupHash}},apagadas:configuracao.apagadas.filter(k=>dono(k)!==id)});
- caches.set(id,s);
- for(const k of Object.keys(nativo))if(k.startsWith(APAGADA)&&dono(decodeURIComponent(k.slice(APAGADA.length)))===id)nativo.removeItem(k);
- if(descarregar)for(const k of Object.keys(dados))nativo.removeItem(k);
- // Limpeza somente de gerações não referenciadas, após todos os commits.
- if(pasta.removeEntry)for(const g of anteriores)if(!idx.geracoes.some(atual=>atual.arquivo===g.arquivo))await pasta.removeEntry(g.arquivo);
+ return {id,s,referencia:{revisao,arquivo,hash:s.hash,backupHash},anteriores,geracoes:idx.geracoes};
+}
+async function salvarInterno(ids,descarregar){
+ const pasta=await window.BackupLocal.obterPastaSalva();if(!pasta)return {modo:'sem-pasta',descarregado:false};
+ ids.forEach(verificarPendencias);
+ await permissao(pasta);
+ const projetos=ids.map(id=>({id,dados:snapshot(id)}));
+ if(projetos.length===1&&!Object.keys(projetos[0].dados).length)return {modo:'vazio',descarregado:false};
+ for(const {id,dados} of projetos){
+  const registro=JSON.parse(dados[`projetoV1:${id}:registro`]||'null');
+  if(!registro||registro.removido)throw Error('Projeto indisponível para backup offline.');
+ }
+ const backup=window.BackupLocal.exportar();window.BackupLocal.validarBackup(backup);
+ const assinatura=await hash(JSON.stringify(backup.armazenamento.localStorage));
+ const geracoes=[];
+ for(const {id,dados} of projetos)geracoes.push(await prepararGeracao(pasta,id,dados,backup,assinatura));
+ for(const {id,dados} of projetos){
+  verificarPendencias(id);
+  if(!iguais(snapshot(id),dados))throw Error('Projeto mudou durante o backup. Nenhum dado foi descarregado.');
+ }
+ const referencias=Object.fromEntries(geracoes.map(g=>[g.id,g.referencia]));
+ const idsSalvos=new Set(ids);
+ atualizarConfig({versao:1,projetos:{...configuracao.projetos,...referencias},apagadas:configuracao.apagadas.filter(k=>!idsSalvos.has(dono(k)))});
+ for(const {id,s} of geracoes)caches.set(id,s);
+ for(const k of Object.keys(nativo))if(k.startsWith(APAGADA)&&idsSalvos.has(dono(decodeURIComponent(k.slice(APAGADA.length)))))nativo.removeItem(k);
+ if(descarregar)for(const {dados} of projetos)for(const k of Object.keys(dados))nativo.removeItem(k);
+ if(pasta.removeEntry)for(const g of geracoes)for(const anterior of g.anteriores){
+  if(!g.geracoes.some(atual=>atual.arquivo===anterior.arquivo))await pasta.removeEntry(anterior.arquivo);
+ }
  await new Promise((resolve,reject)=>{const tx=banco.transaction('snapshots','readwrite'),store=tx.objectStore('snapshots'),q=store.getAllKeys();q.onsuccess=()=>{const referencias=new Set(Object.values(configuracao.projetos).map(r=>r.revisao||r));for(const k of q.result)if(!referencias.has(k))store.delete(k);};tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);});
- return {modo:'pasta',descarregado:descarregar,geracoes:idx.geracoes.length};
+ return {modo:'pasta',descarregado:descarregar,geracoes:geracoes[0].geracoes.length};
 }
 async function salvar(id=window.ProjetosStore?.idAtual(),{descarregar=false}={}){
- await pronta;if(!id)return {modo:'sem-projeto'};if(!await window.BackupLocal?.obterPastaSalva())return {modo:'sem-pasta',descarregado:false};if(ocupado)throw Error('Aguarde o backup do projeto.');
+ if(!id)return {modo:'sem-projeto'};
+ return salvarLote(()=>[id],descarregar);
+}
+async function salvarSerie(serieId,idsEsperados,{descarregar=false}={}){
+ return salvarLote(()=>window.ProjetosStore.conferirCiclosDaSerie(serieId,idsEsperados).map(c=>c.id),descarregar);
+}
+async function salvarLote(obterIds,descarregar){
+ await pronta;if(!await window.BackupLocal?.obterPastaSalva())return {modo:'sem-pasta',descarregado:false};if(ocupado)throw Error('Aguarde o backup do projeto.');
  if(!window.BackupLocal?.executarExclusivo)throw Error('Camada de backup indisponível.');
- ocupado=true;try{return await window.BackupLocal.executarExclusivo(()=>navigator.locks.request('projetos:gestao',()=>salvarInterno(id,descarregar)));}finally{ocupado=false;}
+ ocupado=true;try{return await window.BackupLocal.executarExclusivo(()=>navigator.locks.request('projetos:gestao',()=>salvarInterno(obterIds(),descarregar)));}finally{ocupado=false;}
 }
 async function carregar(id){await pronta;configuracao=lerConfig();const ref=configuracao.projetos[id];if(ref)caches.set(id,await conferir(await obter(ref.revisao||ref),id));return snapshot(id);}
 async function trocar(id){if(id)await carregar(id);}
+async function organizar(){
+ if(!await window.BackupLocal.obterPastaSalva())await window.BackupLocal.configurarPastaFixa();
+ const erros=[];
+ let salvos=0;
+ for(const {serieId,ciclos} of window.ProjetosStore.listarSeries()){
+  try{
+   const opcoes={descarregar:true};
+   const resultado=serieId?await salvarSerie(serieId,ciclos.map(c=>c.id),opcoes):await salvar(ciclos[0].id,opcoes);
+   if(resultado.descarregado)salvos++;
+   else erros.push('Pasta indisponível. Os dados foram mantidos no navegador.');
+  }catch(erro){erros.push(erro.message);}
+ }
+ return {salvos,erros};
+}
 pronta=(async()=>{
  if(navigator.locks&&!nativo.getItem('grimorioRestauracaoV1')){let liberar;const entrou=new Promise(resolve=>{window.__offlineLease=navigator.locks.request('grimorio:uso',{mode:'shared'},async()=>{resolve();await new Promise(r=>{liberar=r;});});});await entrou;window.__liberarOfflineLease=()=>liberar();}
  configuracao=lerConfig();if(configuracao.versao!==1||!configuracao.projetos||!Array.isArray(configuracao.apagadas))throw Error('Índice local offline inválido.');
@@ -112,7 +147,7 @@ pronta=(async()=>{
  }
  Object.defineProperty(window,'localStorage',{configurable:true,get:()=>proxy});
 })();
-window.ProjetosOffline={pronta,salvar,carregar,trocar,async autorizarPasta(){if(typeof window.showDirectoryPicker!=='function')throw Error('Navegador sem acesso direto a pastas.');const handle=await window.showDirectoryPicker({mode:'readwrite'});await new Promise((resolve,reject)=>{const r=indexedDB.open('grimorioBackupPastaV1',1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('diretorio'))r.result.createObjectStore('diretorio');};r.onerror=()=>reject(r.error);r.onsuccess=()=>{const db=r.result,tx=db.transaction('diretorio','readwrite');tx.objectStore('diretorio').put(handle,'pastaFixa');tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>reject(tx.error);};});location.reload();},async organizar(){if(!await window.BackupLocal.obterPastaSalva())await window.BackupLocal.configurarPastaFixa();const projetos=window.ProjetosStore.listar(),erros=[];let salvos=0;for(const p of projetos){try{const r=await salvar(p.id,{descarregar:true});if(r.descarregado)salvos++;else erros.push('Pasta indisponível; projeto mantido no navegador.');}catch(e){erros.push(e.message);}}return {salvos,erros};},get descarregados(){return Object.keys(configuracao.projetos);}};
+window.ProjetosOffline={pronta,salvar,salvarSerie,carregar,trocar,async autorizarPasta(){if(typeof window.showDirectoryPicker!=='function')throw Error('Navegador sem acesso direto a pastas.');const handle=await window.showDirectoryPicker({mode:'readwrite'});await new Promise((resolve,reject)=>{const r=indexedDB.open('grimorioBackupPastaV1',1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('diretorio'))r.result.createObjectStore('diretorio');};r.onerror=()=>reject(r.error);r.onsuccess=()=>{const db=r.result,tx=db.transaction('diretorio','readwrite');tx.objectStore('diretorio').put(handle,'pastaFixa');tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>reject(tx.error);};});location.reload();},organizar,get descarregados(){return Object.keys(configuracao.projetos);}};
 window.addEventListener('storage',e=>{if(e.key?.startsWith(APAGADA)){const key=decodeURIComponent(e.key.slice(APAGADA.length));window.dispatchEvent(new StorageEvent('storage',{key,newValue:fachada.getItem(key),url:e.url}));}});
 // Navegar e trocar de projeto não exportam arquivos. Backups exigem ação manual.
 })();

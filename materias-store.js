@@ -76,6 +76,11 @@
     async function escrever(comando, projeto = false) {
         if (!window.navigator?.locks) falhar('escrita exige Web Locks em HTTPS/localhost');
         const executar = () => window.navigator.locks.request('materias:dominio', () => {
+            // O journal de criação inclui o catálogo. Recupere-o antes de aceitar outra escrita.
+            if (Object.keys(storage).some(k => k.startsWith('projetosTransacaoV2:')
+                && Object.hasOwn(JSON.parse(storage.getItem(k) || '{}'), CHAVE))) {
+                falhar('recupere a criação de ciclo pendente antes de alterar o catálogo');
+            }
             const estado = ler();
             const antes = JSON.stringify(estado);
             const resultado = comando(estado);
@@ -240,19 +245,26 @@
     }
     // Chamado pela gestão já dentro de projetos:gestao; não readquirir o mesmo lock.
     function prepararCopia(origemId, destinoId, itens) {
-        return escrever(estado => {
-            if (!texto(destinoId) || destinoId === origemId) falhar('destino da cópia inválido');
-            const entradas = itens.map(item => {
-                const p = estado.projetosMaterias[item.projetoMateriaId];
-                if (!p || p.projetoId !== origemId) falhar('origem da cópia inválida');
-                if (item.Materia !== (p.nomeExibicao ?? resolver(estado, p.materiaGlobalId).nomeCanonico)) validarNomeNovo(item.Materia);
-                const globalId = p.materiaGlobalId;
-                const subfrenteId = p.subfrenteId ?? null;
-                const anterior = Object.values(estado.projetosMaterias).find(x => x.projetoId === destinoId && x.materiaGlobalId === globalId && (x.subfrenteId ?? null) === subfrenteId);
-                return { ...item, ...(subfrenteId !== null ? { subfrenteId } : {}), projetoMateriaId: anterior?.projetoMateriaId || novoId('projeto-materia'), materiaGlobalId: globalId };
-            });
-            return cadastro(estado, destinoId, entradas, true);
+        return escrever(estado => copiarCadastro(estado, origemId, destinoId, itens));
+    }
+    function copiarCadastro(estado, origemId, destinoId, itens) {
+        if (!texto(destinoId) || destinoId === origemId) falhar('destino da cópia inválido');
+        const entradas = itens.map(item => {
+            const p = estado.projetosMaterias[item.projetoMateriaId];
+            if (!p || p.projetoId !== origemId) falhar('origem da cópia inválida');
+            if (item.Materia !== (p.nomeExibicao ?? resolver(estado, p.materiaGlobalId).nomeCanonico)) validarNomeNovo(item.Materia);
+            const globalId = p.materiaGlobalId;
+            const subfrenteId = p.subfrenteId ?? null;
+            const anterior = Object.values(estado.projetosMaterias).find(x => x.projetoId === destinoId && x.materiaGlobalId === globalId && (x.subfrenteId ?? null) === subfrenteId);
+            return { ...item, ...(subfrenteId !== null ? { subfrenteId } : {}), projetoMateriaId: anterior?.projetoMateriaId || novoId('projeto-materia'), materiaGlobalId: globalId };
         });
+        return cadastro(estado, destinoId, entradas, true);
+    }
+    function preverCopia(origemId, destinoId, itens) {
+        const estado = ler();
+        const cadastro = copiarCadastro(estado, origemId, destinoId, itens);
+        validar(estado);
+        return { cadastro, valoresDominio: { [CHAVE]: JSON.stringify(estado) } };
     }
     function projetoTemFusao(projetoId) {
         const estado = ler();
@@ -313,7 +325,7 @@
     window.MateriasStore = Object.freeze({
         mesclarMaterias, projetarNomes, projetoTemFusao,
         excluirMateriaGlobal, projetoPrecisaReplanejar,
-        criarMateriaGlobal, criarProjetoMateria, obterProjetoMateria, salvarCadastro, prepararCopia, corrigirVinculo,
+        criarMateriaGlobal, criarProjetoMateria, obterProjetoMateria, salvarCadastro, prepararCopia, preverCopia, corrigirVinculo,
         normalizarNome,
         listarMateriasGlobais() {
             return Object.values(ler().materiasGlobais).filter(m => m.status === 'ativa')

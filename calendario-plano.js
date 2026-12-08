@@ -18,7 +18,40 @@
         if (!projetoId) return { projetoId: null, nome: '', inicio: null, fim: null, dias: [], extrasForaPlano: [],
             aviso: 'Selecione um projeto para consultar o calendário.', revisoesHabilitadas: true };
         window.ProjetosStore.validarAtual();
-        const dados = ler('dadosExame', null), plano = ler('materiaDoDia', null);
+        const dadosAtivos = ler('dadosExame', null);
+        const sessoes = window.EstudoStore.listarSessoes();
+        const ativo = carregarCiclo(projetoId, ler, sessoes, true, dadosAtivos);
+        const registros = dadosAtivos?.serieId ? window.ProjetosStore.listarCiclosDaSerie(dadosAtivos.serieId) : [];
+        if (registros.length < 2) return ativo;
+
+        let deslocamento = 0;
+        const ciclos = registros.map(registro => {
+            const ciclo = registro.id === projetoId ? ativo : carregarCiclo(registro.id,
+                (campo, padrao) => window.ProjetosStore.lerCampoDoCiclo(registro.id, campo, padrao), sessoes, false);
+            const numerar = numero => typeof numero === 'number' ? numero + deslocamento : numero;
+            for (const dia of ciclo.dias) {
+                dia.numero = numerar(dia.numero);
+                dia.chave = `${registro.id}/${dia.dia}`;
+                for (const revisao of dia.revisoes) revisao.origem.numero = numerar(revisao.origem.numero);
+            }
+            for (const extra of ciclo.extrasForaPlano) extra.numero = numerar(extra.numero);
+            deslocamento += ciclo.dias.filter(dia => dia.dia.startsWith('dia')).length;
+            return ciclo;
+        });
+        const dias = ciclos.flatMap(ciclo => ciclo.dias);
+        const porData = new Map(dias.map(dia => [dia.dataPrevista, dia]));
+        const folgasPraticas = ciclos.flatMap(ciclo => ciclo.folgasPraticas);
+        for (const folga of folgasPraticas) {
+            const dia = porData.get(folga.dataPrevista);
+            if (dia) dia.missoes.push(...folga.missoes.filter(missao => missao.projetoId !== dia.projetoId));
+        }
+        return { ...ativo, ciclos, nome: ciclos[0].nome, inicio: ciclos[0].inicio, fim: ciclos.at(-1).fim,
+            dias, folgasPraticas,
+            extrasForaPlano: ciclos.flatMap(ciclo => ciclo.extrasForaPlano),
+            aviso: [...new Set(ciclos.map(ciclo => ciclo.aviso).filter(Boolean))].join(' ') };
+    }
+    function carregarCiclo(projetoId, ler, sessoes, ativo, dados = ler('dadosExame', null)) {
+        const plano = ler('materiaDoDia', null);
         if (dados !== null && (!objeto(dados) || exigir(dados.projetoId, 'projetoId') !== projetoId)) {
             throw new Error('Integridade: projeto do calendário inválido');
         }
@@ -83,7 +116,6 @@
         resultado.extrasPorFolga = new Map();
         if (!valido || !completo) resultado.aviso = 'Calendário indisponível ou incompleto. O cronograma foi preservado; confira as datas e a rotina do projeto.';
         // Os leitores vigentes recuperam journals; não persistimos totais ou um novo plano.
-        const sessoes = window.EstudoStore.listarSessoes();
         const sessoesProjeto = sessoes.filter(s => s.projetoId === projetoId);
         resultado.sessoes = sessoesProjeto;
         const progressoPlano = window.EstudoStore.calcularProgressoPlano({ dados, materiaDoDia: plano,
@@ -142,7 +174,7 @@
                     nivel: dominio.nivel, percentualNivel: dominio.percentual,
                     nota: textoNotaOrigem(bloco) };
             });
-            return { dia: dia.dia, numero: dia.dia.startsWith('folga-') ? dia.dia : Number(dia.dia.slice(3)), dataPrevista: datas[dia.dia] || null, materias, extras: [], revisoes: [], missoes: [] };
+            return { projetoId, dia: dia.dia, chave: dia.dia, numero: dia.dia.startsWith('folga-') ? dia.dia : Number(dia.dia.slice(3)), dataPrevista: datas[dia.dia] || null, materias, extras: [], revisoes: [], missoes: [] };
         });
         const porDia = new Map(resultado.dias.map(dia => [dia.dia, dia]));
         // Atividades práticas são consultivas: sem estado de atraso e sem ações de execução (E6).
@@ -199,13 +231,17 @@
         });
         if (resultado.extrasForaPlano.length) resultado.aviso += `${resultado.aviso ? ' ' : ''}Existem estudos extras de um cronograma anterior. Seus registros foram preservados.`;
         // Calendário inválido não desativa entidades/snapshots que continuam recuperáveis.
-        const revisoes = valido && completo ? window.RevisoesStore.sincronizar({ dados, materiaDoDia: plano, revisoesDoDia,
-            dias: diasMetas, sessoes, missoes: missoesProjeto }) : window.RevisoesStore.listar();
+        const contextoRevisoes = { dados, materiaDoDia: plano, revisoesDoDia, dias: diasMetas, sessoes, missoes: missoesProjeto };
+        const escopoRevisoes = ativo ? undefined : projetoId;
+        let revisoes;
+        if (valido && completo) revisoes = ativo ? window.RevisoesStore.sincronizar(contextoRevisoes)
+            : window.RevisoesStore.consultarPlano(contextoRevisoes);
+        else revisoes = window.RevisoesStore.listar(escopoRevisoes);
         if (valido && completo && dados.cargaDiariaVersao === 1) {
             const carga = window.CargaDiaria.consultar({ dados, materiaDoDia: plano, sessoes: sessoesProjeto, missoes: missoesProjeto });
             for (const dia of [...resultado.dias, ...resultado.folgasPraticas]) dia.carga = carga.get(dia.dataPrevista);
         }
-        resultado.revisoesHabilitadas = window.RevisoesStore.habilitadas();
+        resultado.revisoesHabilitadas = window.RevisoesStore.habilitadas(escopoRevisoes);
         revisoes.forEach(r => {
             const destino = porDia.get(r.diaJornada), origem = porDia.get(r.diaOrigem);
             const blocoOrigem = r.blocoExtraId ? porExtra.get(r.blocoExtraId) : r.origemHistorica

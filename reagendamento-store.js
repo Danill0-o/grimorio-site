@@ -175,14 +175,18 @@
     }
 
     async function abrir(datas) {
-        const captura = capturar(projetoAtual());
+        const id = projetoAtual();
+        window.ProjetosStore.validarEdicaoDoCiclo?.(id);
+        const captura = capturar(id);
         const token = window.Reagendamento.criarRascunho(captura.fonte, { datas, hoje: hoje() });
         abertos.set(token, captura);
         return token;
     }
 
     function simularAntecipacao(comando) {
-        const captura = capturar(projetoAtual());
+        const id = projetoAtual();
+        window.ProjetosStore.validarEdicaoDoCiclo?.(id);
+        const captura = capturar(id);
         const simulacao = window.Reagendamento.antecipar(captura.fonte, comando, hoje());
         abertos.set(simulacao.base, captura);
         antecipacoes.set(simulacao.rascunho, simulacao);
@@ -266,6 +270,7 @@
                     if (Object.keys(intencao).some(k => assinatura(existente[k]) !== assinatura(intencao[k]))) erro('ID de operação reutilizado com outro conteúdo');
                     return existente;
                 }
+                window.ProjetosStore.validarEdicaoDoCiclo?.(id);
                 const atual = capturar(id, true);
                 if (atual.revisao !== abertos.get(origem).revisao) erro('as fontes do plano mudaram. Abra uma nova simulação');
                 const confirmadoEm = new Date();

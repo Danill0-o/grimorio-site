@@ -6,6 +6,7 @@
         if (!abrir || !dialog) return;
         const titulo = dialog.querySelector('h2'), trilha = dialog.querySelector('[role="region"]');
         const etapa = dialog.querySelector('[data-etapa]'), dica = dialog.querySelector('[data-dica]');
+        const cicloAtual = dialog.querySelector('[data-ciclo]');
         const confirmacao = dialog.querySelector('[data-confirmacao]');
         dialog.querySelector('[data-passo="-1"]').append(IconesPixel.criar('esquerda'));
         dialog.querySelector('[data-passo="1"]').append(IconesPixel.criar('direita'));
@@ -93,12 +94,21 @@
         }
         abrir.addEventListener('click', () => {
             document.getElementById('reagendamento-status').textContent = '';
+            const projetoId = ProjetosStore.idAtual();
+            const dados = JSON.parse(ProjetoStorage.getItem('dadosExame') || 'null');
+            if (ProjetosStore.cicloEncerrado(dados)) {
+                void Dialogos.avisar({ titulo: 'Plano encerrado',
+                    mensagem: 'Abra um ciclo em andamento ou futuro para reorganizar os dias de estudo.' });
+                return;
+            }
+            cicloAtual.hidden = !dados?.serieId;
+            cicloAtual.textContent = dados?.serieId ? `Ciclo ${dados.cicloNumero}` : '';
             origem = candidato = null;
             abrindoEditor = false;
             const hoje = CalendarioJornada.dataLocal();
             const cartas = [...document.querySelectorAll(seletorCartas)];
             botoes = [];
-            trilha.replaceChildren(...cartas.filter(c => c.dataset.dataPrevista >= hoje).map(carta => {
+            trilha.replaceChildren(...cartas.filter(c => c.dataset.cicloProjetoId === projetoId && c.dataset.dataPrevista >= hoje).map(carta => {
                 const item = document.createElement('div'), copia = carta.cloneNode(true);
                 const botao = document.createElement('button');
                 const rotulo = carta.querySelector('h3').textContent.trim();

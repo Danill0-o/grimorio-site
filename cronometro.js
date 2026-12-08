@@ -858,9 +858,9 @@
     }
 
     // A Jornada já possui a trava exclusiva da aba. O commit síncrono usa essa mesma trava.
-    function executarComTravaOciosa(id, operacao) {
+    function executarComTravaOciosa(id, operacao, mensagem = 'Reagendamento: o cronômetro está em uso. Encerre a sessão antes de confirmar') {
         if (!pronto || id !== projetoComTrava || estado !== 'ocioso' || registroManualEmCurso || registroPraticaEmCurso) {
-            throw new Error('Reagendamento: o cronômetro está em uso. Encerre a sessão antes de confirmar');
+            throw new Error(mensagem);
         }
         return operacao();
     }

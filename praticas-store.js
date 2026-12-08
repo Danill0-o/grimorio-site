@@ -90,6 +90,7 @@
                 if (!igual(anterior.atividade, atividade)) falhar('ID de atividade reutilizado com outro conteúdo');
                 return anterior;
             }
+            window.ProjetosStore?.validarEdicaoDoCiclo?.(atividade.projetoId);
             const registro = { atividade, revisao: 1, removida: false };
             estado.atividades[atividade.atividadeId] = registro;
             return registro;
@@ -108,6 +109,7 @@
                 || Object.keys(alteracoes).some(k => !['nome', 'tipo', 'duracaoPlanejadaSegundos', 'importanciaProva', 'agendamento', 'presetXpId', 'perfilXp', 'pesoProva', 'duracaoModo', 'incluirNaCarga', 'questoesDiscursivas'].includes(k))) falhar('alterações inválidas');
             const atualizada = dominio.validarAtividade({ ...registro.atividade, ...alteracoes });
             if (igual(atualizada, registro.atividade)) return registro;
+            window.ProjetosStore?.validarEdicaoDoCiclo?.(projetoId);
             if (atualizada.tipo !== registro.atividade.tipo
                 && (Object.values(estado.missoes).some(m => m.atividadeId === atividadeId)
                     || window.ProjetosStore?.temReagendamentoAtivo?.(lerJsonProjeto(projetoId, 'dadosExame', { projetoId }), atividadeId))) {
@@ -122,6 +124,7 @@
         return escrever(projetoId, estado => {
             const registro = obterAtividade(estado, atividadeId);
             if (registro.removida) return registro;
+            window.ProjetosStore?.validarEdicaoDoCiclo?.(projetoId);
             revisar(registro, revisaoEsperada);
             registro.removida = true;
             return registro;
@@ -282,10 +285,10 @@
             };
         });
     }
-    function planejarProjeto(dados, materiasNormalizadas = null) {
+    function planejarProjeto(dados, materiasNormalizadas = null, copia = null) {
         if (!dados || typeof dados !== 'object' || typeof dados.projetoId !== 'string') return null;
-        if (storage.getItem(chave(dados.projetoId)) === null) return null;
-        const estado = ler(dados.projetoId);
+        if (!copia && storage.getItem(chave(dados.projetoId)) === null) return null;
+        const estado = copia?.estado ?? ler(dados.projetoId);
         const ativas = Object.values(estado.atividades).filter(r => !r.removida).map(r => r.atividade);
         const agendadas = ativas.filter(a => a.agendamento);
         if (!agendadas.length) return null;
@@ -342,9 +345,9 @@
             blocosPorDia,
             totalMaterias: Array.isArray(materias) ? materias.length : 0,
             atividades: atividadesCalculo,
-            ...(atividadesCalculo.some(a=>a.agendamento?.modo === 'automatico') ? {materiasProva: window.MateriasStore?.listarProjetosMaterias
+            ...(atividadesCalculo.some(a=>a.agendamento?.modo === 'automatico') ? {materiasProva: copia?.materiasProva ?? (window.MateriasStore?.listarProjetosMaterias
                 ? window.MateriasStore.listarProjetosMaterias(dados.projetoId).filter(m=>!m.removida)
-                : lerJsonProjeto(dados.projetoId,'objetosSalvos',[]),
+                : lerJsonProjeto(dados.projetoId,'objetosSalvos',[])),
                 missoesPreservadas:missoesProtegidas(estado,atividadesCalculo)} : {}),
             ...(planoTeoricoBase ? { planoTeoricoBase } : {})
         });
@@ -639,7 +642,7 @@
             .map(([dataPrevista, lista]) => ({ dataPrevista, missoes: lista }));
         return { missoes, missoesPorDiaJornada, missoesPorData, folgas, folgasPorData, atividades };
     }
-    function prepararCopia(origemId, destinoId, mapaMaterias = null) {
+    function prepararCopia(origemId, destinoId, mapaMaterias = null, proximoCiclo = false) {
         disponivel(); projeto(origemId); id(destinoId);
         if (origemId === destinoId) falhar('destino da cópia inválido');
         if (storage.getItem(chave(destinoId)) !== null) falhar('destino já possui práticas');
@@ -653,7 +656,9 @@
             };
             if (registro.atividade.agendamento) {
                 let agendamento = registro.atividade.agendamento;
-                if (agendamento.inicio?.modo === 'estagio' && mapaMaterias && typeof mapaMaterias === 'object') {
+                if (proximoCiclo && ['estagio', 'data'].includes(agendamento.inicio?.modo)) {
+                    agendamento = { ...agendamento, inicio: { modo: 'inicio' } };
+                } else if (agendamento.inicio?.modo === 'estagio' && mapaMaterias && typeof mapaMaterias === 'object') {
                     agendamento = {
                         ...agendamento,
                         inicio: {
@@ -669,6 +674,23 @@
             destino.atividades[atividade.atividadeId] = { atividade, revisao: 1, removida: false };
         }
         return { [chave(destinoId)]: JSON.stringify(schema.validar(destino, destinoId)) };
+    }
+    function prepararCiclo(origemId, dados, normalizadas, cadastro) {
+        const chaveDestino = chave(dados.projetoId);
+        const copia = prepararCopia(origemId, dados.projetoId, null, true);
+        if (!copia[chaveDestino]) return { valores: {}, missoes: [] };
+        const estado = JSON.parse(copia[chaveDestino]);
+        const previa = planejarProjeto(dados, normalizadas, {
+            estado, materiasProva: cadastro
+        })?.previa;
+        aplicarSincronizacaoMissoes(estado, previa?.missoes ?? []);
+        const missoes = Object.values(estado.missoes).filter(m => m.duracaoPlanejadaSegundos !== null)
+            .map(({ missaoId, dataPrevista, duracaoPlanejadaSegundos, atividadeId }) => {
+                const atividade = estado.atividades[atividadeId].atividade;
+                return { missaoId, dataPrevista, duracaoPlanejadaSegundos,
+                    consomeCargaEstudo: dominio.regrasDoTipo(atividade.tipo).consomeCargaEstudo && atividade.incluirNaCarga !== false };
+            });
+        return { valores: { [chaveDestino]: JSON.stringify(schema.validar(estado, dados.projetoId)) }, missoes };
     }
     async function restaurarSnapshotCadastro(projetoId, snapshotJson = null) {
         id(projetoId);
@@ -739,5 +761,5 @@
         listarAtividades: (projetoId, opcoes = {}) => clonar(Object.values(ler(projetoId).atividades).filter(r => opcoes.incluirRemovidas || !r.removida)),
         obterMissoesProtegidas(projetoId,atividades) { return clonar(missoesProtegidas(ler(projetoId),atividades)); },
         projetarAtividade, listarProgressao, planejarProjeto, sincronizarMissoes, sincronizarMissoesProjeto, projetarMissoesProjeto,
-        validarIntegridade: projetoId => { ler(projetoId); return true; }, prepararCopia, restaurarSnapshotCadastro });
+        validarIntegridade: projetoId => { ler(projetoId); return true; }, prepararCopia, prepararCiclo, restaurarSnapshotCadastro });
 })();

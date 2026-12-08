@@ -278,5 +278,25 @@
         };
     }
 
-    window.RevisoesProjecao = Object.freeze({ projetar, dadosDistribuicao, idOrigem });
+    function planejarCarga(dados, missoes, protegidas = []) {
+        const calendario = window.CalendarioJornada;
+        const politica = calendario.politicaProjeto(dados);
+        const disponibilidadeDiariaSegundos = Math.round(dados.minutosPorDia * 60);
+        const carga = window.AtividadesPraticas.modelarCargaDiaria({
+            dataInicio: calendario.somarDias(dados.dataInicioF, 0),
+            dataFinal: calendario.somarDias(dados.dataFinalF, 0),
+            diasRotina: dados.listaDiaDaSemana,
+            disponibilidadeDiariaSegundos,
+            blocosPorDia: dados.blocosPorDia,
+            cargaDiaria: dados.cargaDiaria,
+            periodosRevisao: politica.ativadas ? politica.periodos.length : 0,
+            missoes
+        });
+        const projecao = projetar({
+            carga, disponibilidadeDiariaSegundos, blocosPorDia: dados.blocosPorDia,
+            incluirRevisoes: dados.cargaDiaria.incluirRevisoes, politica, protegidas
+        });
+        return { carga, projecao, missoes, politica };
+    }
+    window.RevisoesProjecao = Object.freeze({ projetar, dadosDistribuicao, idOrigem, planejarCarga });
 })();

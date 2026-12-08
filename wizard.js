@@ -18,6 +18,7 @@
     let materiaPrincipalGlobalId = null;
     let focoCiclo = 'equilibrado';
     let cicloNumero = 1;
+    let abrindoNovoCiclo = false;
     let nomeSugeridoAutomatico = '';
     const PESOS_FOCO_IDIOMA = {
         equilibrado: { escuta: 2, leitura: 2, fala: 2, escrita: 2 },
@@ -387,6 +388,19 @@
                     ? 'A data da prova não pode ser anterior à data de início.'
                     : 'O fim do ciclo não pode ser anterior à data de início.', el('dataFinal'));
             }
+            try {
+                const { inicioFixo, inicioMinimo, fimMaximo } = window.ProjetosStore.limitesEdicaoCiclo();
+                const data = iso => iso.split('-').reverse().join('/');
+                if (inicioFixo && el('dataInicio').value !== inicioFixo) {
+                    return falhar('A data de início mudou. Abra um novo ciclo pela Jornada.', el('dataInicio'));
+                }
+                if (inicioMinimo && el('dataInicio').value < inicioMinimo) {
+                    return falhar(`Escolha ${data(inicioMinimo)} ou uma data posterior para começar depois do ciclo anterior.`, el('dataInicio'));
+                }
+                if (fimMaximo && el('dataFinal').value > fimMaximo) {
+                    return falhar(`Escolha ${data(fimMaximo)} ou uma data anterior para terminar antes do próximo ciclo.`, el('dataFinal'));
+                }
+            } catch (e) { return falhar(e.message); }
         }
         if (numero === 1) {
             if (!selecionados().length) return falhar('Selecione pelo menos um dia da semana.', el('btn-Dom'));
@@ -463,7 +477,6 @@
     }
     function calcularCargaDiaria(dados, materiasNormalizadas, origem) {
         const calendario = window.CalendarioJornada;
-        const politica = calendario.politicaProjeto(dados);
         const inicio = calendario.somarDias(dados.dataInicioF, 0);
         const fim = calendario.somarDias(dados.dataFinalF, 0);
         const porIdAtividade = new Map(atividadesAtivasProjeto(dados.projetoId).map(r => [r.atividade.atividadeId, r.atividade]));
@@ -479,28 +492,9 @@
                     consomeCargaEstudo: legadoExterno ? false : consomeCargaEstudo
                 };
             });
-        const disponibilidadeDiariaSegundos = Math.round(dados.minutosPorDia * 60);
-        const carga = window.AtividadesPraticas.modelarCargaDiaria({
-            dataInicio: inicio,
-            dataFinal: fim,
-            diasRotina: dados.listaDiaDaSemana,
-            disponibilidadeDiariaSegundos,
-            blocosPorDia: dados.blocosPorDia,
-            cargaDiaria: dados.cargaDiaria,
-            periodosRevisao: politica.ativadas ? politica.periodos.length : 0,
-            missoes
-        });
         const protegidas = origem ? window.RevisoesStore.reservasProtegidasParaPrevia(dados.projetoId,
             origem.revisoesPlano?.blocosConcluidos) : [];
-        const projecao = window.RevisoesProjecao.projetar({
-            carga,
-            disponibilidadeDiariaSegundos,
-            blocosPorDia: dados.blocosPorDia,
-            incluirRevisoes: dados.cargaDiaria.incluirRevisoes,
-            politica,
-            protegidas
-        });
-        return { carga, projecao, missoes, politica };
+        return window.RevisoesProjecao.planejarCarga(dados, missoes, protegidas);
     }
     async function salvarMateriasModoAtual() {
         if (tipoProjeto === 'concurso') return salvarObjetos();
@@ -687,6 +681,9 @@
         atualizarAtalhoPlanejamento();
         if (foco) document.querySelector(`[data-painel="${etapa}"] h2`).focus();
     }
+    function destinoDoPlano() {
+        return abrindoNovoCiclo ? `agenda.html?dia=dia1&ciclo=${encodeURIComponent(window.ProjetosStore.idAtual())}` : 'pesomateria.html';
+    }
     async function backupDaJornada(somenteDownload = false, exportarArquivo = true) {
         const painel = el('wizard-backup-pendente');
         const botoes = painel.querySelectorAll('button');
@@ -702,7 +699,7 @@
                 const offline = !somenteDownload ? await window.ProjetosOffline?.salvar() : null;
                 if (offline?.modo !== 'pasta') await window.BackupLocal.salvarRapido({ somenteDownload });
             }
-            location.assign('pesomateria.html');
+            location.assign(destinoDoPlano());
         } catch (e) {
             painel.hidden = false;
             el('wizard-backup-status').textContent = 'A jornada foi criada no navegador, mas o backup não foi salvo. Tente novamente ou baixe o JSON. ' + (e.message || '');
@@ -715,6 +712,7 @@
         if (backupPendente || el('wizard-avancar').disabled || document.getElementById('cadastroForm').dataset.salvando || window.cadastroSalvando) return;
         el('wizard-avancar').disabled = true;
         try {
+            window.ProjetosStore.validarEdicaoDoCiclo();
             if (etapa >= 2 && window.PraticasCadastro && !window.PraticasCadastro.podeAvancar()) return;
             if (!validar(etapa)) return;
             const editando = Boolean(origemReplanejamento);
@@ -797,7 +795,15 @@
     }
     document.addEventListener('DOMContentLoaded', () => {
         if (window.ProjetosStore && !window.ProjetosStore.temAtual()) return;
+        abrindoNovoCiclo = Boolean(window.ProjetosStore?.cicloPendente?.());
+        if (abrindoNovoCiclo) el('dataInicio').readOnly = true;
         const dados = lerObjetoArmazenado('dadosExame');
+        if (window.ProjetosStore.cicloEncerrado(dados)) {
+            el('wizard-avancar').disabled = true;
+            void window.Dialogos.avisar({ titulo: 'Plano encerrado',
+                mensagem: 'Você pode consultar este ciclo e registrar estudos pela Jornada.' }).then(() => location.replace('agenda.html'));
+            return;
+        }
         if (dados) {
             el('nome_exame').value = dados.nomeExame || '';
             el('dataInicio').value = converterDataBrasileiraParaISO(dados.dataInicioF);
@@ -1111,7 +1117,7 @@
         el('wizard-avancar').addEventListener('click', avancar);
         el('wizard-backup-repetir').addEventListener('click', () => backupDaJornada());
         el('wizard-backup-baixar').addEventListener('click', () => backupDaJornada(true));
-        el('wizard-backup-continuar').addEventListener('click', () => location.assign('pesomateria.html'));
+        el('wizard-backup-continuar').addEventListener('click', () => location.assign(destinoDoPlano()));
         el('wizard-voltar').addEventListener('click', () => mostrar(etapa - 1));
         document.querySelectorAll('[data-etapa]').forEach(botao => botao.addEventListener('click', () => {
             const destino = Number(botao.dataset.etapa);
